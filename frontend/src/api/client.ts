@@ -1,7 +1,7 @@
 import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentResponse, FormItem, FormTab, HomePage, MarkdownSettings, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem } from "../types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
-const OFFLINE_API_CACHE = "star327-api-v1";
+const OFFLINE_API_CACHE = "star327-api-v2";
 let refreshInFlight: Promise<Session> | null = null;
 
 function readCookie(name: string) {

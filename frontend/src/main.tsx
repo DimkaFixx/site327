@@ -6,7 +6,10 @@ import "./styles/styles.css";
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/service-worker.js");
+    void navigator.serviceWorker.register("/service-worker.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then((registration) => registration.active?.postMessage({ type: "PURGE_EXPIRED_API_CACHE" }))
+      .catch(() => undefined);
   });
 }
 

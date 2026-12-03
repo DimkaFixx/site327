@@ -1,5 +1,7 @@
 const SHELL_CACHE = "star327-shell-v3";
-const API_CACHE = "star327-api-v1";
+const API_CACHE = "star327-api-v2";
+const API_CACHE_TTL_MS = 2 * 24 * 60 * 60 * 1000;
+const CACHE_TIMESTAMP_HEADER = "X-Star327-Cached-At";
 const SHELL_FILES = [
   "/index.html",
   "/offline.html",
@@ -20,22 +22,60 @@ function isCacheableApi(pathname) {
   return false;
 }
 
+function cachedResponseWithTimestamp(response) {
+  const headers = new Headers(response.headers);
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  headers.delete("transfer-encoding");
+  headers.set(CACHE_TIMESTAMP_HEADER, String(Date.now()));
+  return new Response(response.clone().body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function readCachedApi(request) {
+  const cache = await caches.open(API_CACHE);
+  const cached = await cache.match(request);
+  if (!cached) return null;
+  const cachedAt = Number(cached.headers.get(CACHE_TIMESTAMP_HEADER));
+  if (!Number.isFinite(cachedAt) || Date.now() - cachedAt > API_CACHE_TTL_MS) {
+    await cache.delete(request);
+    return null;
+  }
+  return cached;
+}
+
+async function purgeExpiredApiCache() {
+  const cache = await caches.open(API_CACHE);
+  const requests = await cache.keys();
+  await Promise.all(requests.map(async (request) => {
+    const cached = await cache.match(request);
+    if (!cached) return;
+    const cachedAt = Number(cached.headers.get(CACHE_TIMESTAMP_HEADER));
+    if (!Number.isFinite(cachedAt) || Date.now() - cachedAt > API_CACHE_TTL_MS) {
+      await cache.delete(request);
+    }
+  }));
+}
+
 async function networkFirst(request) {
   try {
     const response = await fetch(request);
     if (response.ok) {
       try {
         const cache = await caches.open(API_CACHE);
-        await cache.put(request, response.clone());
+        await cache.put(request, cachedResponseWithTimestamp(response));
       } catch {
         // Cache storage failures must not break online requests.
       }
     }
     return response;
   } catch {
-    const cached = await caches.match(request, { cacheName: API_CACHE });
+    const cached = await readCachedApi(request);
     if (cached) return cached;
-    return new Response(JSON.stringify({ detail: "Нет соединения. Эти данные не были сохранены для офлайн-доступа." }), {
+    return new Response(JSON.stringify({ detail: "Сохранённые данные устарели — прошло больше 2 дней. Подключитесь к интернету." }), {
       status: 503,
       headers: { "Content-Type": "application/json" },
     });
@@ -48,17 +88,22 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((names) => Promise.all(
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(
       names.filter((name) => name !== SHELL_CACHE && name !== API_CACHE).map((name) => caches.delete(name)),
-    )),
-  );
+    );
+    await purgeExpiredApiCache();
+  })());
   self.clients.claim();
 });
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "CLEAR_API_CACHE") {
     event.waitUntil(caches.delete(API_CACHE));
+  }
+  if (event.data?.type === "PURGE_EXPIRED_API_CACHE") {
+    event.waitUntil(purgeExpiredApiCache());
   }
 });
 
