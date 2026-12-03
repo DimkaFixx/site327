@@ -53,3 +53,5 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+  proxy_net:
+    external: true
