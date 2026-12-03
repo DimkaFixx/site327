@@ -31,9 +31,9 @@ services:
       - ./deploy/.env.production
     depends_on:
       - frontend
-    ports:
-      - "80:80"
-      - "443:443"
+    #ports:
+    #  - "80:80"
+    #  - "443:443"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -41,6 +41,7 @@ services:
     restart: unless-stopped
     networks:
       - app-net
+      - proxy_net
 
 volumes:
   backend-data:
