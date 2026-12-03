@@ -1,9 +1,9 @@
-const SHELL_CACHE = "star327-shell-v3";
+const SHELL_CACHE = "star327-shell-v4";
+const INDEX_URL = "/index.html";
 const API_CACHE = "star327-api-v2";
 const API_CACHE_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 const CACHE_TIMESTAMP_HEADER = "X-Star327-Cached-At";
 const SHELL_FILES = [
-  "/index.html",
   "/offline.html",
   "/favicon.ico",
   "/icons/icon-192.png",
@@ -11,6 +11,7 @@ const SHELL_FILES = [
   "/icons/icon-512-maskable.png",
   "/background.webp",
 ];
+const ASSET_URL_PATTERN = /["'](\/assets\/[^"']+)["']/g;
 
 function isCacheableApi(pathname) {
   if (pathname === "/api/home") return true;
@@ -20,6 +21,30 @@ function isCacheableApi(pathname) {
   if (pathname === "/api/equipment") return true;
   if (pathname.startsWith("/api/uploads/")) return true;
   return false;
+}
+
+function extractAssetUrls(html) {
+  return [...new Set(Array.from(html.matchAll(ASSET_URL_PATTERN), (match) => match[1]))];
+}
+
+async function cacheAsset(cache, url) {
+  if (await cache.match(url)) return;
+  await cache.add(url).catch(() => undefined);
+}
+
+async function cacheIndexAndAssets(response) {
+  const cache = await caches.open(SHELL_CACHE);
+  await cache.put(INDEX_URL, response.clone());
+  const html = await response.text();
+  await Promise.all(extractAssetUrls(html).map((url) => cacheAsset(cache, url)));
+}
+
+async function precacheShell() {
+  const cache = await caches.open(SHELL_CACHE);
+  await cache.addAll(SHELL_FILES);
+  const response = await fetch(INDEX_URL, { cache: "reload" });
+  if (!response.ok) throw new Error(`Не удалось загрузить ${INDEX_URL}`);
+  await cacheIndexAndAssets(response);
 }
 
 function cachedResponseWithTimestamp(response) {
@@ -83,7 +108,7 @@ async function networkFirst(request) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_FILES)));
+  event.waitUntil(precacheShell());
   self.skipWaiting();
 });
 
@@ -122,10 +147,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) void caches.open(SHELL_CACHE).then((cache) => cache.put("/index.html", response.clone()));
+          if (response.ok) event.waitUntil(cacheIndexAndAssets(response.clone()));
           return response;
         })
-        .catch(async () => (await caches.match("/index.html")) || caches.match("/offline.html")),
+        .catch(async () => (await caches.match(INDEX_URL)) || caches.match("/offline.html")),
     );
     return;
   }
