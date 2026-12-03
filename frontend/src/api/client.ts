@@ -1,6 +1,7 @@
 import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentResponse, FormItem, FormTab, HomePage, MarkdownSettings, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem } from "../types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const OFFLINE_API_CACHE = "star327-api-v1";
 let refreshInFlight: Promise<Session> | null = null;
 
 function readCookie(name: string) {
@@ -19,7 +20,23 @@ function withCsrf(headers: Headers, method?: string) {
   if (token) headers.set("X-CSRF-Token", decodeURIComponent(token));
 }
 
+function readStoredSessionNickname() {
+  const raw = localStorage.getItem("star327_session");
+  if (!raw) return "";
+  try {
+    return (JSON.parse(raw) as Session).profile?.nickname ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function clearOfflineApiCache() {
+  if ("caches" in window) void caches.delete(OFFLINE_API_CACHE).catch(() => undefined);
+  navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_API_CACHE" });
+}
+
 function saveSession(session: Session) {
+  if (readStoredSessionNickname() !== session.profile.nickname) clearOfflineApiCache();
   const safeSession = { ...session, token: "", refresh_token: "" };
   localStorage.removeItem("star327_token");
   localStorage.removeItem("star327_refresh_token");
@@ -28,6 +45,7 @@ function saveSession(session: Session) {
 }
 
 function clearSession() {
+  clearOfflineApiCache();
   localStorage.removeItem("star327_token");
   localStorage.removeItem("star327_refresh_token");
   localStorage.removeItem("star327_session");

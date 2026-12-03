@@ -872,7 +872,7 @@ function ProfileCompetenciesDetails({ soldier }: { soldier: Soldier }) {
   );
 }
 
-function ProfilesView({ soldiers }: { soldiers: Soldier[] }) {
+function ProfilesView({ soldiers, error = "" }: { soldiers: Soldier[]; error?: string }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Soldier | null>(soldiers[0] ?? null);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -889,6 +889,8 @@ function ProfilesView({ soldiers }: { soldiers: Soldier[] }) {
     if (!window.matchMedia("(max-width: 760px)").matches) return;
     requestAnimationFrame(() => profileRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [selected]);
+
+  if (error && soldiers.length === 0) return <div className="empty">{error}</div>;
 
   return (
     <div className="split">
@@ -2542,6 +2544,7 @@ export function App() {
   const [isLogoutConfirmationOpen, setIsLogoutConfirmationOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [soldiers, setSoldiers] = useState<Soldier[]>([]);
+  const [soldiersError, setSoldiersError] = useState("");
   const [equipment, setEquipment] = useState<EquipmentResponse | null>(null);
   const [equipmentError, setEquipmentError] = useState("");
   const [forms, setForms] = useState<FormTab[]>([]);
@@ -2639,10 +2642,15 @@ export function App() {
 
   useEffect(() => {
     if (!session || !isArchiveRoute || isAdminRoute || isHomeEditRoute || docRouteId || docEditRouteId) return;
-    Promise.all([api.soldiers(), api.forms(), api.docs()]).then(([soldiers, forms, docs]) => {
-      setSoldiers(soldiers);
-      setForms(forms);
-      setDocs(docs);
+    Promise.allSettled([api.soldiers(), api.forms(), api.docs()]).then(([soldiersResult, formsResult, docsResult]) => {
+      if (soldiersResult.status === "fulfilled") {
+        setSoldiers(soldiersResult.value);
+        setSoldiersError("");
+      } else {
+        setSoldiersError(soldiersResult.reason instanceof Error ? soldiersResult.reason.message : "Профили бойцов доступны только онлайн");
+      }
+      if (formsResult.status === "fulfilled") setForms(formsResult.value);
+      if (docsResult.status === "fulfilled") setDocs(docsResult.value);
     });
     api.equipment().then((result) => {
       setEquipment(result);
@@ -2779,7 +2787,7 @@ export function App() {
       <div className="mobile-menu-content">
         {view === "me" && <ProfileCard profile={currentProfile}><ProfileCompetenciesDetails key={currentProfile.id} soldier={currentProfile} /></ProfileCard>}
         {view === "equipment" && <EquipmentView equipment={equipment} error={equipmentError} />}
-        {view === "profiles" && <ProfilesView soldiers={soldiers} />}
+        {view === "profiles" && <ProfilesView soldiers={soldiers} error={soldiersError} />}
         {view === "forms" && <FormsView tabs={forms} />}
         {view === "docs" && <DocsView sections={docs} canManageDocs={session.is_docs_manager && !session.is_admin} />}
       </div>

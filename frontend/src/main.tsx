@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { OfflineToast } from "./components/OfflineToast";
 import { App } from "./pages/App";
 import "./styles/styles.css";
 
@@ -11,6 +12,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <OfflineToast />
     <App />
   </StrictMode>,
 );
