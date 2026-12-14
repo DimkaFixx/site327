@@ -1,5 +1,6 @@
 import threading
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import get_settings
@@ -131,13 +132,22 @@ def resolve_doc_access(soldier: Soldier, is_admin: bool) -> dict[str, bool | lis
     }
 
 
+def visible_docs_sections(soldier: Soldier, is_admin: bool) -> list[DocsSection]:
+    store = load_docs_store()
+    groups = resolve_access_groups(store.access_rules, soldier, is_admin)
+    return list_docs_sections(is_admin, groups, "officer" in groups, "instructor" in groups, store=store)
+
+
 def list_docs_sections(
     is_admin: bool,
     access_groups: list[str] | None = None,
     is_officer: bool = False,
     is_instructor: bool = False,
+    *,
+    store: DocsStore | None = None,
 ) -> list[DocsSection]:
-    store = load_docs_store()
+    if store is None:
+        store = load_docs_store()
     access_groups = access_groups or []
     sections: list[DocsSection] = []
     for section in store.sections:
@@ -230,6 +240,11 @@ def update_doc(doc_id: str, payload: DocPayload) -> DocItem | None:
             for doc in section.docs:
                 if doc.id == doc_id:
                     found_doc = DocItem(id=doc_id, **payload.model_dump())
+                    found_doc.updated_at = doc.updated_at
+                    if payload.document_type == "page" and (
+                        payload.title, payload.content, payload.description, payload.document_type
+                    ) != (doc.title, doc.content, doc.description, doc.document_type):
+                        found_doc.updated_at = datetime.now(timezone.utc)
                     continue
                 next_docs.append(doc)
             section.docs = next_docs

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request, status
 
 from app.repositories.audit import log_admin_event
-from app.repositories.docs_store import create_doc, create_docs_section, delete_doc, delete_docs_section, get_doc_for_view, get_markdown_settings, list_docs_sections, move_doc, move_docs_section, resolve_doc_access, update_doc
+from app.repositories.docs_store import create_doc, create_docs_section, delete_doc, delete_docs_section, get_doc_for_view, get_markdown_settings, move_doc, move_docs_section, resolve_doc_access, update_doc, visible_docs_sections
 from app.schemas.models import DocItem, DocPayload, DocsSection, DocsSectionPayload, MarkdownSettings, MovePayload
 from app.services.sheets import find_soldier
 from app.routers.uploads import cleanup_unused_uploads
@@ -21,14 +21,7 @@ async def docs(request: Request) -> list[DocsSection]:
     soldier = find_soldier(str(session.get("nickname", "")))
     if soldier is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Профиль больше не найден")
-    is_admin = is_current_admin(soldier.nickname)
-    access = resolve_doc_access(soldier, is_admin)
-    return list_docs_sections(
-        is_admin,
-        list(access["groups"]),
-        bool(access["is_officer"]),
-        bool(access["is_instructor"]),
-    )
+    return visible_docs_sections(soldier, is_current_admin(soldier.nickname))
 
 
 @router.get("/docs/{doc_id}", response_model=DocItem)

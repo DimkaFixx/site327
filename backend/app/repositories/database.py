@@ -1,7 +1,7 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, create_engine, false, func, text, true
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, MetaData, String, Table, Text, create_engine, false, func, text, true
 from sqlalchemy.engine import Engine
 
 from app.config import get_settings
@@ -21,6 +21,23 @@ users = Table(
     Column("is_active", Boolean, nullable=False, server_default=true()),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()),
+)
+
+whats_new_reads = Table(
+    "whats_new_reads",
+    metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("seen_at", DateTime(timezone=True), nullable=False),
+)
+
+dev_blog_posts = Table(
+    "dev_blog_posts",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("title", String(140), nullable=False),
+    Column("content", Text, nullable=False),
+    Column("published_at", DateTime(timezone=True), nullable=False),
+    sqlite_autoincrement=True,
 )
 
 soldiers_cache = Table(

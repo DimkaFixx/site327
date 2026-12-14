@@ -1,4 +1,4 @@
-import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentResponse, FormItem, FormTab, HomePage, MarkdownSettings, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem } from "../types";
+import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DevBlogPayload, DevBlogPost, DocItem, DocsSection, EquipmentResponse, FormItem, FormTab, HomePage, MarkdownSettings, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem, WhatsNewFeed } from "../types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 const OFFLINE_API_CACHE = "star327-api-v2";
@@ -179,6 +179,21 @@ export const api = {
   docs: () => request<DocsSection[]>("/api/docs"),
   docsSettings: () => request<MarkdownSettings>("/api/docs-settings"),
   doc: (id: string) => request<DocItem>(`/api/docs/${encodeURIComponent(id)}`),
+  whatsNew: (signal: AbortSignal) => request<WhatsNewFeed>("/api/whats-new", { signal }, false),
+  markWhatsNewRead: (through: string) => request<{ read: boolean }>("/api/whats-new/read", {
+    method: "POST",
+    body: JSON.stringify({ through }),
+  }, false),
+  devBlogPosts: () => request<DevBlogPost[]>("/api/admin/dev-blog"),
+  publishDevBlogPost: (payload: DevBlogPayload) => request<DevBlogPost>("/api/admin/dev-blog", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
+  updateDevBlogPost: (id: number, payload: DevBlogPayload) => request<DevBlogPost>(`/api/admin/dev-blog/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  }),
+  deleteDevBlogPost: (id: number) => request<{ deleted: boolean }>(`/api/admin/dev-blog/${id}`, { method: "DELETE" }),
   adminStore: () => request<{ tabs: FormTab[] }>("/api/admin/forms-store"),
   adminDocsStore: () => request<{ sections: DocsSection[]; markdown_settings: MarkdownSettings }>("/api/admin/docs-store"),
   updateDocsSettings: (payload: MarkdownSettings) =>

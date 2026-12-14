@@ -1560,6 +1560,72 @@ summary {
   padding: 18px;
 }
 
+.whats-new-dialog {
+  width: min(620px, calc(100% - 32px));
+  padding: 0;
+  color: var(--text);
+  animation: modal-enter 160ms ease-out both;
+}
+
+.whats-new-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.whats-new-dialog h3 {
+  margin: 0 0 10px;
+}
+
+.whats-new-documents {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+  margin: 0;
+}
+
+.whats-new-documents a {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.dev-blog-form,
+.dev-blog-list {
+  display: grid;
+  gap: 12px;
+}
+
+.dev-blog-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.dev-blog-post {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dev-blog-post h3,
+.dev-blog-post h4 {
+  margin: 0 0 5px;
+}
+
+.dev-blog-post time {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.dev-blog-post p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+
+.dev-blog-post .row-actions {
+  margin-top: 12px;
+}
+
 .logout-confirm-modal {
   width: min(420px, 100%);
   animation: modal-enter 160ms ease-out both;

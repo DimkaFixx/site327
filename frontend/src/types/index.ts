@@ -161,6 +161,22 @@ export type HomePage = {
   content: string;
 };
 
+export type DevBlogPayload = {
+  title: string;
+  content: string;
+};
+
+export type DevBlogPost = DevBlogPayload & {
+  id: number;
+  published_at: string;
+};
+
+export type WhatsNewFeed = {
+  through: string;
+  documents: { id: string; title: string; updated_at: string }[];
+  posts: DevBlogPost[];
+};
+
 export type Session = {
   token: string;
   refresh_token: string;

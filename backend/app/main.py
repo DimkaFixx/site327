@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.repositories.database import init_db
-from app.routers import admin, auth, docs, forms, health, home, soldiers, sync, uploads
+from app.routers import admin, auth, docs, forms, health, home, soldiers, sync, uploads, whats_new
 from app.routers.uploads import cleanup_unused_uploads
 from app.services.sheets import (
     has_cached_competencies,
@@ -59,6 +59,7 @@ app.include_router(docs.router)
 app.include_router(uploads.router)
 app.include_router(admin.router)
 app.include_router(sync.router)
+app.include_router(whats_new.router)
 
 
 @app.on_event("startup")

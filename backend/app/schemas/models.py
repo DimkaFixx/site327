@@ -2,7 +2,7 @@ from typing import Any, Literal
 from datetime import datetime
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, field_validator, model_validator
 
 
 class OnlineDay(BaseModel):
@@ -255,6 +255,37 @@ class DocPayload(BaseModel):
 
 class DocItem(DocPayload):
     id: str
+    updated_at: datetime | None = None
+
+
+class DevBlogPayload(BaseModel):
+    title: str = Field(min_length=1, max_length=140)
+    content: str = Field(min_length=1, max_length=10_000)
+
+    @field_validator("title", "content", mode="before")
+    @classmethod
+    def strip_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class DevBlogPost(DevBlogPayload):
+    id: int
+    published_at: datetime
+
+
+class DocumentUpdate(BaseModel):
+    id: str
+    title: str
+    updated_at: datetime
+
+
+class WhatsNewRead(BaseModel):
+    through: AwareDatetime
+
+
+class WhatsNewFeed(WhatsNewRead):
+    documents: list[DocumentUpdate]
+    posts: list[DevBlogPost]
 
 
 class DocsSection(DocsSectionPayload):

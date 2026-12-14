@@ -4,7 +4,9 @@ import type { ClipboardEvent, ComponentPropsWithoutRef, Dispatch, ReactNode, Set
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api/client";
-import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentItem, EquipmentResponse, FormItem, FormTab, HomePage, ManualRegulation, MarkdownSettings, MedalItem, ProfileCompetenciesResponse, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem } from "../types";
+import { WhatsNewDialog } from "../components/WhatsNewDialog";
+import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentItem, EquipmentResponse, FormItem, FormTab, HomePage, ManualRegulation, MarkdownSettings, MedalItem, ProfileCompetenciesResponse, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem, WhatsNewFeed } from "../types";
+import { DevBlogAdmin } from "./DevBlogAdmin";
 
 type View = "me" | "equipment" | "profiles" | "forms" | "docs";
 type FormsAdminSheet = "view" | "create" | "edit";
@@ -1902,6 +1904,7 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
             <a className="secondary-button row-link-button" href="#/ghost-admin/regulations"><Package size={16} /> Регламенты</a>
             <a className="secondary-button row-link-button" href="#/ghost-admin/forms"><ClipboardList size={16} /> Формы</a>
             <a className="secondary-button row-link-button" href="#/ghost-admin/docs"><BookOpenText size={16} /> Документы</a>
+            <a className="secondary-button row-link-button" href="#/ghost-admin/dev-blog">Dev blog</a>
           </div>
         </div>
       </section>
@@ -2549,9 +2552,12 @@ export function App() {
   const [equipmentError, setEquipmentError] = useState("");
   const [forms, setForms] = useState<FormTab[]>([]);
   const [docs, setDocs] = useState<DocsSection[]>([]);
+  const [loginNews, setLoginNews] = useState<{ nickname: string; feed: WhatsNewFeed } | null>(null);
+  const newsRequest = useRef<AbortController | null>(null);
   const isAdminRoute = route === "#/ghost-admin";
   const isRegulationsRoute = route === "#/ghost-admin/regulations";
   const isFormsAdminRoute = route === "#/ghost-admin/forms";
+  const isDevBlogAdminRoute = route === "#/ghost-admin/dev-blog";
   const isDocsAdminRoute = route === "#/docs/manage" || route === "#/ghost-admin/docs";
   const isArchiveRoute = route === "#/archive";
   const isHomeEditRoute = route === "#/home/edit";
@@ -2559,12 +2565,25 @@ export function App() {
   const docRouteMatch = route.match(/^#\/docs\/([^/]+)$/);
   const docEditRouteId = docEditRouteMatch ? decodeURIComponent(docEditRouteMatch[1]) : "";
   const docRouteId = docRouteMatch ? decodeURIComponent(docRouteMatch[1]) : "";
-  const isAdminOnlyRoute = isAdminRoute || isRegulationsRoute || isFormsAdminRoute || isHomeEditRoute;
+  const isAdminOnlyRoute = isAdminRoute || isRegulationsRoute || isFormsAdminRoute || isDevBlogAdminRoute || isHomeEditRoute;
   const isDocsManagerOnlyRoute = isDocsAdminRoute || Boolean(docEditRouteId);
 
   const syncSession = useCallback(async () => {
     const updated = await api.me();
     api.saveSession(updated);
+  }, []);
+
+  const loadLoginNews = useCallback((loggedIn: Session) => {
+    newsRequest.current?.abort();
+    setLoginNews(null);
+    if (loggedIn.requires_discord_verification || loggedIn.requires_password_setup) return;
+    const request = new AbortController();
+    newsRequest.current = request;
+    void api.whatsNew(request.signal).then((feed) => {
+      if (!request.signal.aborted && (feed.documents.length || feed.posts.length)) {
+        setLoginNews({ nickname: loggedIn.profile.nickname, feed });
+      }
+    }).catch(() => undefined);
   }, []);
 
   const restoreSession = useCallback(async () => {
@@ -2579,6 +2598,7 @@ export function App() {
       api.saveSession(restored);
       setSession(restored);
       if (!window.location.hash || window.location.hash === "#/") window.location.hash = "#/archive";
+      loadLoginNews(restored);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Не удалось проверить сессию";
       if (message === "Сессия истекла, войдите заново") {
@@ -2589,7 +2609,7 @@ export function App() {
     } finally {
       setIsSessionRestoring(false);
     }
-  }, []);
+  }, [loadLoginNews]);
 
   const handleAdminAccessDenied = useCallback(() => {
     // A temporary backend/network failure must not log the user out.
@@ -2608,7 +2628,14 @@ export function App() {
   }, [restoreSession]);
 
   useEffect(() => {
-    const listener = (event: Event) => setSession((event as CustomEvent<Session | null>).detail);
+    const listener = (event: Event) => {
+      const updated = (event as CustomEvent<Session | null>).detail;
+      if (!updated) {
+        newsRequest.current?.abort();
+        setLoginNews(null);
+      }
+      setSession(updated);
+    };
     window.addEventListener("star327-session", listener);
     return () => window.removeEventListener("star327-session", listener);
   }, []);
@@ -2663,6 +2690,21 @@ export function App() {
 
   const currentProfile = useMemo(() => session?.profile ?? null, [session]);
 
+  function handleLogin(loggedIn: Session) {
+    setSession(loggedIn);
+    loadLoginNews(loggedIn);
+  }
+
+  function dismissWhatsNew() {
+    if (!loginNews) return;
+    setLoginNews(null);
+    void api.markWhatsNewRead(loginNews.feed.through).catch(() => undefined);
+  }
+
+  const newsDialog = loginNews && session?.profile.nickname === loginNews.nickname
+    ? <WhatsNewDialog feed={loginNews.feed} onDismiss={dismissWhatsNew} />
+    : null;
+
   async function logout() {
     try {
       await api.logout();
@@ -2710,6 +2752,10 @@ export function App() {
     if (!session || !session.is_admin) return null;
     return <AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} focus="forms" />;
   }
+  if (isDevBlogAdminRoute) {
+    if (!session?.is_admin) return null;
+    return <DevBlogAdmin />;
+  }
   if (isDocsAdminRoute) {
     if (!session || !session.is_docs_manager) return null;
     return <AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} focus="docs" />;
@@ -2727,18 +2773,18 @@ export function App() {
   }
 
   if (!session || !currentProfile) {
-    return <LoginScreen onLogin={setSession} />;
+    return <LoginScreen onLogin={handleLogin} />;
   }
 
   if (docEditRouteId) {
     if (!session.is_docs_manager) {
       return null;
     }
-    return <DocEditPage docId={docEditRouteId} />;
+    return <><DocEditPage docId={docEditRouteId} />{newsDialog}</>;
   }
 
   if (docRouteId) {
-    return <DocPage docId={docRouteId} canManageDocs={session.is_docs_manager} />;
+    return <><DocPage docId={docRouteId} canManageDocs={session.is_docs_manager} />{newsDialog}</>;
   }
 
   return (
@@ -2791,6 +2837,7 @@ export function App() {
         {view === "forms" && <FormsView tabs={forms} />}
         {view === "docs" && <DocsView sections={docs} canManageDocs={session.is_docs_manager && !session.is_admin} />}
       </div>
+      {newsDialog}
       {isLogoutConfirmationOpen && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setIsLogoutConfirmationOpen(false)}>
           <section className="access-modal logout-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="logout-confirmation-title" onMouseDown={(event) => event.stopPropagation()}>
