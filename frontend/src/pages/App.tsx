@@ -12,6 +12,8 @@ type View = "me" | "equipment" | "profiles" | "forms" | "docs";
 type FormsAdminSheet = "view" | "create" | "edit";
 type DocsAdminSheet = "view" | "create";
 
+const WHATS_NEW_POLL_INTERVAL_MS = 60_000;
+
 const defaultMarkdownSettings: MarkdownSettings = {
   font_size: 16,
   line_height: 1.65,
@@ -2552,8 +2554,9 @@ export function App() {
   const [equipmentError, setEquipmentError] = useState("");
   const [forms, setForms] = useState<FormTab[]>([]);
   const [docs, setDocs] = useState<DocsSection[]>([]);
-  const [loginNews, setLoginNews] = useState<{ nickname: string; feed: WhatsNewFeed } | null>(null);
-  const newsRequest = useRef<AbortController | null>(null);
+  const [news, setNews] = useState<{ nickname: string; feed: WhatsNewFeed } | null>(null);
+  const [isMarkingNewsRead, setIsMarkingNewsRead] = useState(false);
+  const lastNewsAccount = useRef<string | null>(null);
   const isAdminRoute = route === "#/ghost-admin";
   const isRegulationsRoute = route === "#/ghost-admin/regulations";
   const isFormsAdminRoute = route === "#/ghost-admin/forms";
@@ -2567,23 +2570,14 @@ export function App() {
   const docRouteId = docRouteMatch ? decodeURIComponent(docRouteMatch[1]) : "";
   const isAdminOnlyRoute = isAdminRoute || isRegulationsRoute || isFormsAdminRoute || isDevBlogAdminRoute || isHomeEditRoute;
   const isDocsManagerOnlyRoute = isDocsAdminRoute || Boolean(docEditRouteId);
+  const newsAccount = !isSessionRestoring && session && !session.requires_discord_verification && !session.requires_password_setup
+    ? session.profile.nickname
+    : null;
+  const activeNews = news && news.nickname === newsAccount ? news : null;
 
   const syncSession = useCallback(async () => {
     const updated = await api.me();
     api.saveSession(updated);
-  }, []);
-
-  const loadLoginNews = useCallback((loggedIn: Session) => {
-    newsRequest.current?.abort();
-    setLoginNews(null);
-    if (loggedIn.requires_discord_verification || loggedIn.requires_password_setup) return;
-    const request = new AbortController();
-    newsRequest.current = request;
-    void api.whatsNew(request.signal).then((feed) => {
-      if (!request.signal.aborted && (feed.documents.length || feed.posts.length)) {
-        setLoginNews({ nickname: loggedIn.profile.nickname, feed });
-      }
-    }).catch(() => undefined);
   }, []);
 
   const restoreSession = useCallback(async () => {
@@ -2598,7 +2592,6 @@ export function App() {
       api.saveSession(restored);
       setSession(restored);
       if (!window.location.hash || window.location.hash === "#/") window.location.hash = "#/archive";
-      loadLoginNews(restored);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Не удалось проверить сессию";
       if (message === "Сессия истекла, войдите заново") {
@@ -2609,7 +2602,7 @@ export function App() {
     } finally {
       setIsSessionRestoring(false);
     }
-  }, [loadLoginNews]);
+  }, []);
 
   const handleAdminAccessDenied = useCallback(() => {
     // A temporary backend/network failure must not log the user out.
@@ -2631,14 +2624,52 @@ export function App() {
     const listener = (event: Event) => {
       const updated = (event as CustomEvent<Session | null>).detail;
       if (!updated) {
-        newsRequest.current?.abort();
-        setLoginNews(null);
+        setNews(null);
       }
       setSession(updated);
     };
     window.addEventListener("star327-session", listener);
     return () => window.removeEventListener("star327-session", listener);
   }, []);
+
+  useEffect(() => {
+    if (!newsAccount) {
+      lastNewsAccount.current = null;
+      return;
+    }
+    if (activeNews || isMarkingNewsRead) return;
+
+    const controller = new AbortController();
+    let checking = false;
+    const checkNews = async () => {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      try {
+        const feed = await api.whatsNew(controller.signal);
+        if (!controller.signal.aborted && (feed.documents.length || feed.posts.length)) {
+          setNews({ nickname: newsAccount, feed });
+        }
+      } catch {
+        // A temporary connection failure can be retried on the next check.
+      } finally {
+        checking = false;
+      }
+    };
+
+    if (lastNewsAccount.current !== newsAccount) {
+      lastNewsAccount.current = newsAccount;
+      void checkNews();
+    }
+    const timer = window.setInterval(checkNews, WHATS_NEW_POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", checkNews);
+    window.addEventListener("online", checkNews);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkNews);
+      window.removeEventListener("online", checkNews);
+    };
+  }, [newsAccount, activeNews, isMarkingNewsRead]);
 
   useEffect(() => {
     if (isSessionRestoring || !session || session.requires_discord_verification || session.requires_password_setup) return;
@@ -2690,20 +2721,31 @@ export function App() {
 
   const currentProfile = useMemo(() => session?.profile ?? null, [session]);
 
-  function handleLogin(loggedIn: Session) {
-    setSession(loggedIn);
-    loadLoginNews(loggedIn);
+  function finishRegistration(registered: Session) {
+    lastNewsAccount.current = registered.profile.nickname;
+    setSession(registered);
   }
 
-  function dismissWhatsNew() {
-    if (!loginNews) return;
-    setLoginNews(null);
-    void api.markWhatsNewRead(loginNews.feed.through).catch(() => undefined);
+  async function dismissWhatsNew() {
+    if (!activeNews) return;
+    setIsMarkingNewsRead(true);
+    setNews(null);
+    try {
+      await api.markWhatsNewRead(activeNews.feed.through);
+    } catch {
+      // The server can return the same entries if the read mark did not save.
+    } finally {
+      setIsMarkingNewsRead(false);
+    }
   }
 
-  const newsDialog = loginNews && session?.profile.nickname === loginNews.nickname
-    ? <WhatsNewDialog feed={loginNews.feed} onDismiss={dismissWhatsNew} />
+  const newsDialog = activeNews
+    ? <WhatsNewDialog feed={activeNews.feed} onDismiss={dismissWhatsNew} />
     : null;
+
+  function withNews(page: ReactNode) {
+    return <>{page}{newsDialog}</>;
+  }
 
   async function logout() {
     try {
@@ -2736,55 +2778,55 @@ export function App() {
   }
 
   if (session?.requires_password_setup) {
-    return <PasswordSetup session={session} onComplete={setSession} />;
+    return <PasswordSetup session={session} onComplete={finishRegistration} />;
   }
 
   if (isAdminRoute) {
     if (!session || !session.is_admin) return null;
-    return <AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} />;
+    return withNews(<AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} />);
   }
 
   if (isRegulationsRoute) {
     if (!session || !session.is_admin) return null;
-    return <RegulationsPage />;
+    return withNews(<RegulationsPage />);
   }
   if (isFormsAdminRoute) {
     if (!session || !session.is_admin) return null;
-    return <AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} focus="forms" />;
+    return withNews(<AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} focus="forms" />);
   }
   if (isDevBlogAdminRoute) {
     if (!session?.is_admin) return null;
-    return <DevBlogAdmin />;
+    return withNews(<DevBlogAdmin />);
   }
   if (isDocsAdminRoute) {
     if (!session || !session.is_docs_manager) return null;
-    return <AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} focus="docs" />;
+    return withNews(<AdminPanel session={session} onAdminAccessDenied={handleAdminAccessDenied} focus="docs" />);
   }
 
   if (isHomeEditRoute) {
     if (!session || !session.is_admin) {
       return null;
     }
-    return <HomeEditPage />;
+    return withNews(<HomeEditPage />);
   }
 
   if (!isArchiveRoute && !docRouteId && !docEditRouteId) {
-    return <HomeScreen session={session} />;
+    return withNews(<HomeScreen session={session} />);
   }
 
   if (!session || !currentProfile) {
-    return <LoginScreen onLogin={handleLogin} />;
+    return <LoginScreen onLogin={setSession} />;
   }
 
   if (docEditRouteId) {
     if (!session.is_docs_manager) {
       return null;
     }
-    return <><DocEditPage docId={docEditRouteId} />{newsDialog}</>;
+    return withNews(<DocEditPage docId={docEditRouteId} />);
   }
 
   if (docRouteId) {
-    return <><DocPage docId={docRouteId} canManageDocs={session.is_docs_manager} />{newsDialog}</>;
+    return withNews(<DocPage docId={docRouteId} canManageDocs={session.is_docs_manager} />);
   }
 
   return (
