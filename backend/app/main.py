@@ -10,7 +10,13 @@ from app.config import get_settings
 from app.repositories.database import init_db
 from app.routers import admin, auth, docs, forms, health, home, soldiers, sync, uploads
 from app.routers.uploads import cleanup_unused_uploads
-from app.services.sheets import has_cached_competencies, has_cached_medals, has_cached_online, has_cached_soldiers
+from app.services.sheets import (
+    has_cached_competencies,
+    has_cached_medals,
+    has_cached_online,
+    has_cached_soldiers,
+    seconds_until_next_sync,
+)
 from app.services.sync import sync_all_tables
 from app.utils.security import verify_csrf
 
@@ -18,7 +24,6 @@ from app.utils.security import verify_csrf
 settings = get_settings()
 app = FastAPI(title="327 Star Corp API", version="0.1.0")
 sync_task: asyncio.Task | None = None
-TABLE_SYNC_INTERVAL_SECONDS = 5 * 60
 
 uploads_path = Path(settings.uploads_path)
 uploads_path.mkdir(parents=True, exist_ok=True)
@@ -77,6 +82,6 @@ async def shutdown() -> None:
 
 async def soldiers_sync_loop() -> None:
     while True:
-        await asyncio.sleep(TABLE_SYNC_INTERVAL_SECONDS)
+        await asyncio.sleep(seconds_until_next_sync())
         await sync_all_tables()
         cleanup_unused_uploads()
