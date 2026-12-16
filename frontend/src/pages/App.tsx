@@ -1,10 +1,10 @@
-import { BadgeCheck, BookOpenText, Check, ClipboardList, Copy, ExternalLink, GripVertical, ImageUp, LoaderCircle, LogOut, Menu, Package, Search, Shield, UserRound, UsersRound, X } from "lucide-react";
+import { BadgeCheck, BookOpenText, Check, ClipboardList, Copy, ExternalLink, FileText, GripVertical, ImageUp, LoaderCircle, LogOut, Menu, Package, Search, Shield, Snowflake, UserRound, UsersRound, X } from "lucide-react";
 import React, { FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, ComponentPropsWithoutRef, Dispatch, ReactNode, SetStateAction } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api/client";
-import { NewYearAdminSection, NewYearGreeting } from "../components/NewYearTheme";
+import { NewYearAdmin, NewYearGreeting } from "../components/NewYearTheme";
 import { WhatsNewDialog } from "../components/WhatsNewDialog";
 import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentItem, EquipmentResponse, FormItem, FormTab, HomePage, ManualRegulation, MarkdownSettings, MedalItem, ProfileCompetenciesResponse, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem, WhatsNewFeed } from "../types";
 import { DevBlogAdmin } from "./DevBlogAdmin";
@@ -1886,7 +1886,6 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
       </header>
       {error && <div className="alert">{error}</div>}
       {syncMessage && <div className="notice">{syncMessage}</div>}
-      {!focus && session.is_admin && <NewYearAdminSection />}
       <section className="admin-section">
         <div className="section-heading-row">
           <div>
@@ -1900,18 +1899,14 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
         </div>
       </section>
       <section className="admin-section">
-        <div className="section-heading-row">
-          <div>
-            <h2>Сервисы</h2>
-            <p>Внутренние инструменты для работы с материалами батальона.</p>
-          </div>
-          <div className="row-actions">
-            <a className="secondary-button row-link-button" href="#/ghost-admin/regulations"><Package size={16} /> Регламенты</a>
-            <a className="secondary-button row-link-button" href="#/ghost-admin/forms"><ClipboardList size={16} /> Формы</a>
-            <a className="secondary-button row-link-button" href="#/ghost-admin/docs"><BookOpenText size={16} /> Документы</a>
-            <a className="secondary-button row-link-button" href="#/ghost-admin/dev-blog">Dev blog</a>
-          </div>
-        </div>
+        <h2 id="admin-services-heading">Сервисы</h2>
+        <nav className="admin-services" aria-labelledby="admin-services-heading">
+          <a className="secondary-button row-link-button" href="#/ghost-admin/regulations"><Package size={16} aria-hidden="true" /> Регламенты</a>
+          <a className="secondary-button row-link-button" href="#/ghost-admin/forms"><ClipboardList size={16} aria-hidden="true" /> Формы</a>
+          <a className="secondary-button row-link-button" href="#/ghost-admin/docs"><BookOpenText size={16} aria-hidden="true" /> Документы</a>
+          <a className="secondary-button row-link-button" href="#/ghost-admin/dev-blog"><FileText size={16} aria-hidden="true" /> Dev blog</a>
+          <a className="secondary-button row-link-button" href="#/ghost-admin/new-year"><Snowflake size={16} aria-hidden="true" /> Новогоднее оформление</a>
+        </nav>
       </section>
       <section className="admin-section forms-admin-section">
         <h2>Формы</h2>
@@ -2564,6 +2559,7 @@ export function App() {
   const isRegulationsRoute = route === "#/ghost-admin/regulations";
   const isFormsAdminRoute = route === "#/ghost-admin/forms";
   const isDevBlogAdminRoute = route === "#/ghost-admin/dev-blog";
+  const isNewYearAdminRoute = route === "#/ghost-admin/new-year";
   const isDocsAdminRoute = route === "#/docs/manage" || route === "#/ghost-admin/docs";
   const isArchiveRoute = route === "#/archive";
   const isHomeEditRoute = route === "#/home/edit";
@@ -2571,7 +2567,7 @@ export function App() {
   const docRouteMatch = route.match(/^#\/docs\/([^/]+)$/);
   const docEditRouteId = docEditRouteMatch ? decodeURIComponent(docEditRouteMatch[1]) : "";
   const docRouteId = docRouteMatch ? decodeURIComponent(docRouteMatch[1]) : "";
-  const isAdminOnlyRoute = isAdminRoute || isRegulationsRoute || isFormsAdminRoute || isDevBlogAdminRoute || isHomeEditRoute;
+  const isAdminOnlyRoute = isAdminRoute || isRegulationsRoute || isFormsAdminRoute || isDevBlogAdminRoute || isNewYearAdminRoute || isHomeEditRoute;
   const isDocsManagerOnlyRoute = isDocsAdminRoute || Boolean(docEditRouteId);
   const newsAccount = !isSessionRestoring && session && !session.requires_discord_verification && !session.requires_password_setup
     ? session.profile.nickname
@@ -2800,6 +2796,10 @@ export function App() {
   if (isDevBlogAdminRoute) {
     if (!session?.is_admin) return null;
     return withNews(<DevBlogAdmin />);
+  }
+  if (isNewYearAdminRoute) {
+    if (!session?.is_admin) return null;
+    return withNews(<NewYearAdmin />);
   }
   if (isDocsAdminRoute) {
     if (!session || !session.is_docs_manager) return null;

@@ -19,27 +19,57 @@ const NewYearContext = createContext<ThemeContext>({
   applySettings: () => undefined,
 });
 
-const flakes = Array.from({ length: 28 }, (_, index) => {
-  const offset = (index * 47) % 97;
-  const duration = 10 + (index * 11) % 13;
+const mobileFlakeCount = 32;
+
+const flakes = Array.from({ length: mobileFlakeCount * 2 }, (_, index) => {
+  const lane = index % mobileFlakeCount;
+  const offset = index < mobileFlakeCount ? 0.3 : 0.7;
+  const duration = 9 + (index * 11) % 15;
+  const phase = ((index * 37) % 67) / 67;
   return {
-    left: `${index % 2 === 0 ? 2 + offset / 4 : 98 - offset / 4}%`,
-    "--flake-size": `${7 + (index * 5) % 10}px`,
+    left: `${((lane + offset) / mobileFlakeCount) * 100}%`,
+    "--flake-size": `${6 + (index * 5) % 11}px`,
     "--flake-duration": `${duration}s`,
-    "--flake-delay": `-${(index * 7.3) % duration}s`,
-    "--flake-drift": `${index % 2 === 0 ? 24 : -24}px`,
-    "--flake-opacity": 0.26 + (index % 5) * 0.1,
+    "--flake-delay": `-${phase * duration}s`,
+    "--flake-drift": `${(index % 2 === 0 ? 1 : -1) * (12 + (index * 7) % 24)}px`,
+    "--flake-opacity": 0.26 + (index % 5) * 0.08,
   } as CSSProperties;
 });
 
+function createSnowbanks(): CSSProperties[] {
+  const count = 2 + Math.floor(Math.random() * 4);
+  const sectionWidth = 100 / count;
+
+  return Array.from({ length: count }, (_, index) => ({
+    left: `${(index + 0.37 + Math.random() * 0.26) * sectionWidth}%`,
+    // Keep the bases overlapping even when adjacent peaks drift apart.
+    width: `${(1.6 + Math.random() * 0.14) * sectionWidth}%`,
+    height: `${60 + Math.random() * 40}%`,
+  }));
+}
+
 function NewYearDecorations() {
+  const [snowbanks] = useState(createSnowbanks);
+
   return (
-    <div className="new-year-decorations" aria-hidden="true">
-      <div className="new-year-garland" />
-      {flakes.map((style, index) => (
-        <Snowflake key={index} className="new-year-flake" style={style} focusable="false" />
-      ))}
-    </div>
+    <>
+      <div className="new-year-snowbanks" aria-hidden="true">
+        {snowbanks.map((style, index) => (
+          <div key={index} className="new-year-snowbank" style={style} />
+        ))}
+      </div>
+      <div className="new-year-decorations" aria-hidden="true">
+        <div className="new-year-garland" />
+        {flakes.map((style, index) => (
+          <Snowflake
+            key={index}
+            className={index < mobileFlakeCount ? "new-year-flake" : "new-year-flake new-year-flake-extra"}
+            style={style}
+            focusable="false"
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -79,21 +109,26 @@ export function NewYearGreeting() {
   return greeting ? <p className="new-year-greeting">{greeting}</p> : null;
 }
 
-export function NewYearAdminSection() {
+export function NewYearAdmin() {
   const { settings, loadError, retry, applySettings } = useContext(NewYearContext);
 
   return (
-    <section className="admin-section">
-      <h2>Новогоднее оформление</h2>
-      {loadError && (
-        <>
-          <div className="alert" role="alert">Не удалось загрузить настройку оформления.</div>
-          <button type="button" className="secondary-button" onClick={retry}>Повторить</button>
-        </>
-      )}
-      {!settings && !loadError && <p role="status">Загрузка настройки…</p>}
-      {settings && <NewYearForm initialSettings={settings} onSave={applySettings} />}
-    </section>
+    <main className="shell">
+      <header className="topbar">
+        <h1>Новогоднее оформление</h1>
+        <a className="ghost-link" href="#/ghost-admin">К админке</a>
+      </header>
+      <section className="admin-section" aria-label="Настройки оформления">
+        {loadError && (
+          <>
+            <div className="alert" role="alert">Не удалось загрузить настройку оформления.</div>
+            <button type="button" className="secondary-button" onClick={retry}>Повторить</button>
+          </>
+        )}
+        {!settings && !loadError && <p role="status">Загрузка настройки…</p>}
+        {settings && <NewYearForm initialSettings={settings} onSave={applySettings} />}
+      </section>
+    </main>
   );
 }
 

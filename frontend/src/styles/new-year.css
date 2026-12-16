@@ -1,3 +1,24 @@
+#root:has(.new-year-snowbanks) {
+  isolation: isolate;
+}
+
+.new-year-snowbanks {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: -1;
+  height: clamp(20px, 3vw, 36px);
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(to top, #aebfd0, #cddce8 65%, transparent) bottom / 100% 5px no-repeat;
+}
+
+.new-year-snowbank {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse 50% 100% at 50% 100%, #b8cbdc, #d8e6f1 84%, #edf5fb 96%, transparent 100%);
+}
+
 .new-year-decorations {
   position: fixed;
   inset: 0;
@@ -19,6 +40,7 @@
   top: 0;
   width: var(--flake-size);
   height: var(--flake-size);
+  margin-left: calc(var(--flake-size) / -2);
   color: #e9f4ff;
   opacity: var(--flake-opacity);
   animation: new-year-fall var(--flake-duration) var(--flake-delay) linear infinite;
@@ -71,7 +93,7 @@
 }
 
 @media (max-width: 640px) {
-  .new-year-flake:nth-of-type(n + 15) {
+  .new-year-flake-extra {
     display: none;
   }
 }

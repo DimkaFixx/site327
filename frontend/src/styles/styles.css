@@ -1751,6 +1751,22 @@ summary {
   font-weight: 800;
 }
 
+.admin-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+  gap: 10px;
+}
+
+.admin-services .row-link-button {
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.admin-services svg {
+  flex: none;
+}
+
 .admin-empty-row {
   justify-content: flex-start;
   color: var(--muted);
