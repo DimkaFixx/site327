@@ -4,6 +4,7 @@ import type { ClipboardEvent, ComponentPropsWithoutRef, Dispatch, ReactNode, Set
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api/client";
+import { NewYearAdminSection, NewYearGreeting } from "../components/NewYearTheme";
 import { WhatsNewDialog } from "../components/WhatsNewDialog";
 import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentItem, EquipmentResponse, FormItem, FormTab, HomePage, ManualRegulation, MarkdownSettings, MedalItem, ProfileCompetenciesResponse, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem, WhatsNewFeed } from "../types";
 import { DevBlogAdmin } from "./DevBlogAdmin";
@@ -319,6 +320,7 @@ function LoginScreen({ onLogin }: { onLogin: (session: Session) => void }) {
       <section className="login-panel">
         <p className="eyebrow">327 Star Corp</p>
         <h1>{needsPassword ? "Введите пароль" : "Батальонный архив"}</h1>
+        <NewYearGreeting />
         <form onSubmit={submit} className="login-form">
           {!needsPassword ? (
             <label>
@@ -1884,6 +1886,7 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
       </header>
       {error && <div className="alert">{error}</div>}
       {syncMessage && <div className="notice">{syncMessage}</div>}
+      {!focus && session.is_admin && <NewYearAdminSection />}
       <section className="admin-section">
         <div className="section-heading-row">
           <div>
@@ -2835,6 +2838,7 @@ export function App() {
         <div>
           <p className="eyebrow">327 Star Corp</p>
           <h1>Батальонный архив</h1>
+          <NewYearGreeting />
         </div>
         <div className="top-actions desktop-actions">
           <a className="ghost-link" href="#/">Главная</a>

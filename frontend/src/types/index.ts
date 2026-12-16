@@ -161,6 +161,11 @@ export type HomePage = {
   content: string;
 };
 
+export type NewYearSettings = {
+  enabled: boolean;
+  greeting: string;
+};
+
 export type DevBlogPayload = {
   title: string;
   content: string;

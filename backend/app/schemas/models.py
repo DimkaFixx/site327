@@ -315,3 +315,8 @@ class DocsStore(BaseModel):
 class HomePage(BaseModel):
     title: str = Field(min_length=1, max_length=140)
     content: str = Field(default="", max_length=200_000)
+
+
+class NewYearSettings(BaseModel):
+    enabled: bool = False
+    greeting: str = Field(default="С Новым годом, 327-й!", max_length=120)

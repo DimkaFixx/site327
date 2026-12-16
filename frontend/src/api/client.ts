@@ -1,4 +1,5 @@
 import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DevBlogPayload, DevBlogPost, DocItem, DocsSection, EquipmentResponse, FormItem, FormTab, HomePage, MarkdownSettings, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem, WhatsNewFeed } from "../types";
+import type { NewYearSettings } from "../types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 const OFFLINE_API_CACHE = "star327-api-v2";
@@ -172,6 +173,8 @@ export const api = {
     }),
   me: () => request<Session>("/api/me"),
   home: () => request<HomePage>("/api/home"),
+  newYearSettings: (signal: AbortSignal) =>
+    request<NewYearSettings>("/api/new-year", { cache: "no-store", signal }, false),
   soldiers: () => request<Soldier[]>("/api/soldiers"),
   equipment: () => request<EquipmentResponse>("/api/equipment"),
   soldierCompetencies: (nickname: string) => request<CompetenciesResponse>(`/api/soldiers/competencies?nickname=${encodeURIComponent(nickname)}`),
@@ -236,6 +239,11 @@ export const api = {
   updateHome: (payload: HomePage) =>
     request<HomePage>("/api/admin/home", {
       method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  updateNewYearSettings: (payload: NewYearSettings) =>
+    request<NewYearSettings>("/api/admin/new-year", {
+      method: "PUT",
       body: JSON.stringify(payload),
     }),
   resetUserPassword: (nickname: string) =>

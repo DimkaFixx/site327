@@ -1,0 +1,83 @@
+.new-year-decorations {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.new-year-garland {
+  height: 17px;
+  background:
+    radial-gradient(ellipse at center, #fff5cf 0 2px, #f1c437 3px, transparent 7px) 0 1px / 56px 16px repeat-x,
+    radial-gradient(ellipse at center, #fff5cf 0 1px, #e0a03c 2px, transparent 6px) 28px -3px / 56px 16px repeat-x,
+    radial-gradient(ellipse at 50% -7px, transparent 25px, #80651f 26px 28px, transparent 29px) 0 -18px / 56px 32px repeat-x;
+}
+
+.new-year-flake {
+  position: absolute;
+  top: 0;
+  width: var(--flake-size);
+  height: var(--flake-size);
+  color: #e9f4ff;
+  opacity: var(--flake-opacity);
+  animation: new-year-fall var(--flake-duration) var(--flake-delay) linear infinite;
+}
+
+@keyframes new-year-fall {
+  from {
+    transform: translate3d(0, -20px, 0) rotate(0deg);
+  }
+
+  to {
+    transform: translate3d(var(--flake-drift), calc(100dvh + 20px), 0) rotate(180deg);
+  }
+}
+
+.new-year-greeting {
+  margin: 8px 0 0;
+  color: var(--accent-soft);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.login-panel .new-year-greeting {
+  margin-bottom: 16px;
+}
+
+.new-year-form {
+  display: grid;
+  gap: 14px;
+  max-width: 34rem;
+}
+
+.new-year-switch {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+}
+
+.new-year-switch input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.new-year-switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .new-year-flake:nth-of-type(n + 15) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-year-flake {
+    display: none;
+  }
+}
