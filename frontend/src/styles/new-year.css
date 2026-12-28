@@ -49,16 +49,16 @@ button.new-year-cord:hover {
   height: 46px;
   padding: 0;
   background: transparent;
-  transform: translateY(var(--pull));
+  transform: translateY(min(var(--pull), 100dvh - 100% + 5px));
   transform-origin: 50% 5px;
-  transition: transform 320ms cubic-bezier(0.25, 1.6, 0.5, 1);
+  transition: transform 310ms ease-out;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
   cursor: grab;
 }
 
-button.new-year-cord:active {
+button.new-year-cord[data-pulling="true"] {
   transition: none;
   cursor: grabbing;
 }
@@ -68,7 +68,8 @@ button.new-year-cord:active {
   position: absolute;
   bottom: 14px;
   width: 2px;
-  height: 100px;
+  height: 100dvh;
+  pointer-events: none;
   background: repeating-linear-gradient(45deg, #ffe7a0 0 2px, #b37d27 2px 4px);
 }
 

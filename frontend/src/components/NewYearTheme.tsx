@@ -69,7 +69,7 @@ function Garland() {
       { translate: "0 2px", rotate: `${direction * -7}deg`, offset: 0.62 },
       { translate: "0 0", rotate: `${direction * 3}deg`, offset: 0.82 },
       { translate: "0 0", rotate: "0deg" },
-    ], { duration: 540, easing: "linear" });
+    ], { duration: 540, delay: dragged ? 220 : 0 });
   }
 
   return (
@@ -78,6 +78,7 @@ function Garland() {
       <button
         type="button"
         className="new-year-cord"
+        data-pulling={pull > 0}
         aria-label="Гирлянда"
         aria-pressed={lit}
         title={lit ? "Выключить гирлянду" : "Включить гирлянду"}
@@ -90,7 +91,7 @@ function Garland() {
         }}
         onPointerMove={(event) => {
           if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-          setPull(Math.max(0, Math.min(64, event.clientY - startY.current)));
+          setPull(Math.max(0, event.clientY - startY.current));
         }}
         onPointerUp={(event) => {
           if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
