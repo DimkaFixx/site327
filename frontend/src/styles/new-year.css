@@ -65,8 +65,7 @@ button.new-year-cord:hover {
   --dx: clamp(35px - 100dvw, var(--cord-x), 21px);
   --dy: clamp(-25px, var(--cord-y), 100dvh - 41px);
   transform: translate(var(--dx), var(--dy));
-  transform-origin: 50% 5px;
-  transition: --cord-x 310ms ease-out, --cord-y 310ms ease-out;
+  transition: none;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
@@ -74,7 +73,6 @@ button.new-year-cord:hover {
 }
 
 button.new-year-cord[data-pulling="true"] {
-  transition: none;
   cursor: grabbing;
 }
 
@@ -182,8 +180,6 @@ button.new-year-cord[data-pulling="true"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button.new-year-cord,
-  button.new-year-cord:hover,
   .new-year-cord::after,
   .new-year-garland {
     transition: none;

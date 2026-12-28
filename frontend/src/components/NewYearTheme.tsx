@@ -48,28 +48,43 @@ function createSnowbanks(): CSSProperties[] {
   }));
 }
 
+function cordPosition(cord: HTMLButtonElement) {
+  const rect = cord.getBoundingClientRect();
+  return { x: rect.left - cord.offsetLeft, y: rect.top - cord.offsetTop };
+}
+
 function Garland() {
   const [lit, setLit] = useState(true);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
   const [pull, setPull] = useState<{ x: number; y: number } | null>(null);
-
   const swing = useRef<Animation | null>(null);
 
-  function toggle(cord: HTMLButtonElement, dragged = false) {
-    setLit((current) => !current);
+  function release(cord: HTMLButtonElement, distance: number | null) {
+    const click = distance !== null && distance < 6;
+    if (click || (distance !== null && distance >= 20)) setLit((current) => !current);
+
+    // Start at the visible grip, including viewport clamping or an interrupted return.
+    const { x, y } = cordPosition(cord);
+    start.current = null;
+    setPull(null);
     swing.current?.cancel();
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    // A click imitates the tug. A drag already stretches the cord.
-    const direction = lit ? -1 : 1;
+    const length = Math.hypot(x, y);
+    const rebound = Math.max(-14, Math.min(14, -x * 0.1)) || (lit ? 6 : -6);
+    const frame = (dx: number, dy: number, offset: number) => ({
+      "--cord-x": `${dx}px`,
+      "--cord-y": `${dy}px`,
+      offset,
+      easing: "ease-in-out",
+    });
     swing.current = cord.animate([
-      { "--cord-y": "0px", rotate: "0deg" },
-      { "--cord-y": dragged ? "0px" : "16px", rotate: "0deg", offset: 0.18 },
-      { "--cord-y": "-3px", rotate: `${direction * 12}deg`, offset: 0.38 },
-      { "--cord-y": "2px", rotate: `${direction * -7}deg`, offset: 0.62 },
-      { "--cord-y": "0px", rotate: `${direction * 3}deg`, offset: 0.82 },
-      { "--cord-y": "0px", rotate: "0deg" },
-    ], { duration: 540, delay: dragged ? 310 : 0 });
+      frame(x, y, 0),
+      ...(click ? [frame(0, 16, 0.2)] : []),
+      frame(rebound, -3, 0.54),
+      frame(-rebound * 0.42, 1.5, 0.78),
+      frame(0, 0, 1),
+    ], { duration: 540 + Math.min(460, length * 0.35) });
   }
 
   return (
@@ -88,29 +103,30 @@ function Garland() {
         } as CSSProperties : undefined}
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
+          const { x, y } = cordPosition(event.currentTarget);
           swing.current?.cancel();
+          setPull({ x, y });
           event.currentTarget.setPointerCapture(event.pointerId);
-          start.current = { x: event.clientX, y: event.clientY };
+          start.current = { x: event.clientX, y: event.clientY, offsetX: x, offsetY: y };
         }}
         onPointerMove={(event) => {
           if (!start.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
           setPull({
-            x: event.clientX - start.current.x,
-            y: event.clientY - start.current.y,
+            x: start.current.offsetX + event.clientX - start.current.x,
+            y: start.current.offsetY + event.clientY - start.current.y,
           });
         }}
         onPointerUp={(event) => {
           if (!start.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
           const distance = Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y);
-          if (distance >= 20 || distance < 6) toggle(event.currentTarget, distance >= 20);
+          release(event.currentTarget, distance);
         }}
-        onLostPointerCapture={() => {
-          start.current = null;
-          setPull(null);
+        onLostPointerCapture={(event) => {
+          if (start.current) release(event.currentTarget, null);
         }}
         onClick={(event) => {
           // Keyboard and assistive activation have no preceding pointer gesture.
-          if (event.detail === 0) toggle(event.currentTarget);
+          if (event.detail === 0 && !start.current) release(event.currentTarget, 0);
         }}
       />
     </>
