@@ -50,6 +50,7 @@ button.new-year-cord:hover {
   padding: 0;
   background: transparent;
   transform: translateY(var(--pull));
+  transform-origin: 50% 5px;
   transition: transform 320ms cubic-bezier(0.25, 1.6, 0.5, 1);
   pointer-events: auto;
   touch-action: none;
@@ -80,6 +81,15 @@ button.new-year-cord:active {
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff8cc, #edb938 38%, #955111 80%);
   box-shadow: 0 2px 4px #0008;
+  transition: box-shadow 180ms ease, filter 180ms ease;
+}
+
+.new-year-cord[aria-pressed="true"]::after {
+  box-shadow: 0 0 10px #ffc443b3, 0 2px 4px #0008;
+}
+
+.new-year-cord[aria-pressed="false"]::after {
+  filter: saturate(0.55) brightness(0.8);
 }
 
 .new-year-cord:focus-visible {
@@ -154,6 +164,7 @@ button.new-year-cord:active {
 @media (prefers-reduced-motion: reduce) {
   button.new-year-cord,
   button.new-year-cord:hover,
+  .new-year-cord::after,
   .new-year-garland {
     transition: none;
   }

@@ -53,8 +53,23 @@ function Garland() {
   const startY = useRef<number | null>(null);
   const [pull, setPull] = useState(0);
 
-  function toggle() {
+  const swing = useRef<Animation | null>(null);
+
+  function toggle(cord: HTMLButtonElement, dragged = false) {
     setLit((current) => !current);
+    swing.current?.cancel();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // A click imitates the tug. A drag already stretches the cord.
+    const direction = lit ? -1 : 1;
+    swing.current = cord.animate([
+      { translate: "0 0", rotate: "0deg" },
+      { translate: dragged ? "0 0" : "0 16px", rotate: "0deg", offset: 0.18 },
+      { translate: "0 -3px", rotate: `${direction * 12}deg`, offset: 0.38 },
+      { translate: "0 2px", rotate: `${direction * -7}deg`, offset: 0.62 },
+      { translate: "0 0", rotate: `${direction * 3}deg`, offset: 0.82 },
+      { translate: "0 0", rotate: "0deg" },
+    ], { duration: 540, easing: "linear" });
   }
 
   return (
@@ -69,6 +84,7 @@ function Garland() {
         style={{ "--pull": `${pull}px` } as CSSProperties}
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
+          swing.current?.cancel();
           event.currentTarget.setPointerCapture(event.pointerId);
           startY.current = event.clientY;
         }}
@@ -79,7 +95,7 @@ function Garland() {
         onPointerUp={(event) => {
           if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
           const distance = event.clientY - startY.current;
-          if (distance >= 20 || Math.abs(distance) < 6) toggle();
+          if (distance >= 20 || Math.abs(distance) < 6) toggle(event.currentTarget, distance >= 20);
         }}
         onLostPointerCapture={() => {
           startY.current = null;
@@ -87,7 +103,7 @@ function Garland() {
         }}
         onClick={(event) => {
           // Keyboard and assistive activation have no preceding pointer gesture.
-          if (event.detail === 0) toggle();
+          if (event.detail === 0) toggle(event.currentTarget);
         }}
       />
     </>
