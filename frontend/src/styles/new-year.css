@@ -52,17 +52,27 @@
   initial-value: 0px;
 }
 
+.new-year-cord {
+  --cord-right: 6px;
+}
+
+@media (max-width: 760px) {
+  .new-year-cord {
+    /* Leave room for the 16px page inset, 42px menu button and 12px gap. */
+    --cord-right: 70px;
+  }
+}
+
 button.new-year-cord,
 button.new-year-cord:hover {
   position: absolute;
   top: 0;
-  right: 6px;
+  right: var(--cord-right);
   width: 44px;
   height: 46px;
   padding: 0;
   background: transparent;
-  /* Keep the grip centered at (viewport width - 28px, 33px) at rest. */
-  --dx: clamp(35px - 100dvw, var(--cord-x), 21px);
+  --dx: clamp(var(--cord-right) + 29px - 100dvw, var(--cord-x), var(--cord-right) + 15px);
   --dy: clamp(-25px, var(--cord-y), 100dvh - 41px);
   transform: translate(var(--dx), var(--dy));
   transition: none;
