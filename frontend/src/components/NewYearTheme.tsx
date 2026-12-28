@@ -84,7 +84,7 @@ function Garland() {
       frame(rebound, -3, 0.54),
       frame(-rebound * 0.42, 1.5, 0.78),
       frame(0, 0, 1),
-    ], { duration: 540 + Math.min(460, length * 0.35) });
+    ], { duration: (540 + Math.min(460, length * 0.35)) / 1.15 });
   }
 
   return (

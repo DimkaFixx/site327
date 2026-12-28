@@ -79,8 +79,8 @@ button.new-year-cord[data-pulling="true"] {
 .new-year-cord::before {
   content: "";
   position: absolute;
-  /* The fixed anchor sits 28px above the resting grip. */
-  --drop: calc(28px + var(--dy));
+  /* Anchor the cord at the top edge of the viewport. */
+  --drop: calc(33px + var(--dy));
   bottom: 13px;
   width: 2px;
   height: hypot(var(--dx), var(--drop));
