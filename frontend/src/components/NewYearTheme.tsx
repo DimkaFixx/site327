@@ -50,8 +50,8 @@ function createSnowbanks(): CSSProperties[] {
 
 function Garland() {
   const [lit, setLit] = useState(true);
-  const startY = useRef<number | null>(null);
-  const [pull, setPull] = useState(0);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const [pull, setPull] = useState<{ x: number; y: number } | null>(null);
 
   const swing = useRef<Animation | null>(null);
 
@@ -63,13 +63,13 @@ function Garland() {
     // A click imitates the tug. A drag already stretches the cord.
     const direction = lit ? -1 : 1;
     swing.current = cord.animate([
-      { translate: "0 0", rotate: "0deg" },
-      { translate: dragged ? "0 0" : "0 16px", rotate: "0deg", offset: 0.18 },
-      { translate: "0 -3px", rotate: `${direction * 12}deg`, offset: 0.38 },
-      { translate: "0 2px", rotate: `${direction * -7}deg`, offset: 0.62 },
-      { translate: "0 0", rotate: `${direction * 3}deg`, offset: 0.82 },
-      { translate: "0 0", rotate: "0deg" },
-    ], { duration: 540, delay: dragged ? 220 : 0 });
+      { "--cord-y": "0px", rotate: "0deg" },
+      { "--cord-y": dragged ? "0px" : "16px", rotate: "0deg", offset: 0.18 },
+      { "--cord-y": "-3px", rotate: `${direction * 12}deg`, offset: 0.38 },
+      { "--cord-y": "2px", rotate: `${direction * -7}deg`, offset: 0.62 },
+      { "--cord-y": "0px", rotate: `${direction * 3}deg`, offset: 0.82 },
+      { "--cord-y": "0px", rotate: "0deg" },
+    ], { duration: 540, delay: dragged ? 310 : 0 });
   }
 
   return (
@@ -78,29 +78,35 @@ function Garland() {
       <button
         type="button"
         className="new-year-cord"
-        data-pulling={pull > 0}
+        data-pulling={pull !== null}
         aria-label="Гирлянда"
         aria-pressed={lit}
         title={lit ? "Выключить гирлянду" : "Включить гирлянду"}
-        style={{ "--pull": `${pull}px` } as CSSProperties}
+        style={pull ? {
+          "--cord-x": `${pull.x}px`,
+          "--cord-y": `${pull.y}px`,
+        } as CSSProperties : undefined}
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
           swing.current?.cancel();
           event.currentTarget.setPointerCapture(event.pointerId);
-          startY.current = event.clientY;
+          start.current = { x: event.clientX, y: event.clientY };
         }}
         onPointerMove={(event) => {
-          if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-          setPull(Math.max(0, event.clientY - startY.current));
+          if (!start.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          setPull({
+            x: event.clientX - start.current.x,
+            y: event.clientY - start.current.y,
+          });
         }}
         onPointerUp={(event) => {
-          if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-          const distance = event.clientY - startY.current;
-          if (distance >= 20 || Math.abs(distance) < 6) toggle(event.currentTarget, distance >= 20);
+          if (!start.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const distance = Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y);
+          if (distance >= 20 || distance < 6) toggle(event.currentTarget, distance >= 20);
         }}
         onLostPointerCapture={() => {
-          startY.current = null;
-          setPull(0);
+          start.current = null;
+          setPull(null);
         }}
         onClick={(event) => {
           // Keyboard and assistive activation have no preceding pointer gesture.

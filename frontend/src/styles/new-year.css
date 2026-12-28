@@ -40,6 +40,18 @@
   filter: grayscale(1) brightness(0.35);
 }
 
+@property --cord-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --cord-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 button.new-year-cord,
 button.new-year-cord:hover {
   position: absolute;
@@ -49,9 +61,12 @@ button.new-year-cord:hover {
   height: 46px;
   padding: 0;
   background: transparent;
-  transform: translateY(min(var(--pull), 100dvh - 100% + 5px));
+  /* Keep the grip centered at (viewport width - 28px, 33px) at rest. */
+  --dx: clamp(35px - 100dvw, var(--cord-x), 21px);
+  --dy: clamp(-25px, var(--cord-y), 100dvh - 41px);
+  transform: translate(var(--dx), var(--dy));
   transform-origin: 50% 5px;
-  transition: transform 310ms ease-out;
+  transition: --cord-x 310ms ease-out, --cord-y 310ms ease-out;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
@@ -66,9 +81,13 @@ button.new-year-cord[data-pulling="true"] {
 .new-year-cord::before {
   content: "";
   position: absolute;
-  bottom: 14px;
+  /* The fixed anchor sits 28px above the resting grip. */
+  --drop: calc(28px + var(--dy));
+  bottom: 13px;
   width: 2px;
-  height: 100dvh;
+  height: hypot(var(--dx), var(--drop));
+  transform-origin: bottom center;
+  transform: rotate(atan2(calc(-1 * var(--dx)), var(--drop)));
   pointer-events: none;
   background: repeating-linear-gradient(45deg, #ffe7a0 0 2px, #b37d27 2px 4px);
 }
