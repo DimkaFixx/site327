@@ -1,5 +1,5 @@
 import { Snowflake } from "lucide-react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, ReactNode } from "react";
 import { api } from "../api/client";
 import type { NewYearSettings } from "../types";
@@ -48,8 +48,71 @@ function createSnowbanks(): CSSProperties[] {
   }));
 }
 
+function Garland() {
+  const [lit, setLit] = useState(true);
+  const startY = useRef<number | null>(null);
+  const [pull, setPull] = useState(0);
+
+  function toggle() {
+    setLit((current) => !current);
+  }
+
+  return (
+    <>
+      <div className={lit ? "new-year-garland" : "new-year-garland is-off"} />
+      <button
+        type="button"
+        className="new-year-cord"
+        aria-label="Гирлянда"
+        aria-pressed={lit}
+        title={lit ? "Выключить гирлянду" : "Включить гирлянду"}
+        style={{ "--pull": `${pull}px` } as CSSProperties}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          startY.current = event.clientY;
+        }}
+        onPointerMove={(event) => {
+          if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          setPull(Math.max(0, Math.min(64, event.clientY - startY.current)));
+        }}
+        onPointerUp={(event) => {
+          if (startY.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const distance = event.clientY - startY.current;
+          if (distance >= 20 || Math.abs(distance) < 6) toggle();
+        }}
+        onLostPointerCapture={() => {
+          startY.current = null;
+          setPull(0);
+        }}
+        onClick={(event) => {
+          // Keyboard and assistive activation have no preceding pointer gesture.
+          if (event.detail === 0) toggle();
+        }}
+      />
+    </>
+  );
+}
+
 function NewYearDecorations() {
   const [snowbanks] = useState(createSnowbanks);
+  const snow = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function syncSnow() {
+      // Shift the fall cycle by the scrolled distance, wrapping at the viewport edges.
+      const cycle = Math.max(0, window.scrollY) / (window.innerHeight + 40);
+      snow.current?.style.setProperty("--scroll-phase", String(cycle % 1 - 1));
+    }
+
+    syncSnow();
+    window.addEventListener("scroll", syncSnow, { passive: true });
+    window.addEventListener("resize", syncSnow);
+    return () => {
+      window.removeEventListener("scroll", syncSnow);
+      window.removeEventListener("resize", syncSnow);
+    };
+  }, []);
 
   return (
     <>
@@ -58,16 +121,18 @@ function NewYearDecorations() {
           <div key={index} className="new-year-snowbank" style={style} />
         ))}
       </div>
-      <div className="new-year-decorations" aria-hidden="true">
-        <div className="new-year-garland" />
-        {flakes.map((style, index) => (
-          <Snowflake
-            key={index}
-            className={index < mobileFlakeCount ? "new-year-flake" : "new-year-flake new-year-flake-extra"}
-            style={style}
-            focusable="false"
-          />
-        ))}
+      <div className="new-year-decorations">
+        <Garland />
+        <div ref={snow} aria-hidden="true">
+          {flakes.map((style, index) => (
+            <Snowflake
+              key={index}
+              className={index < mobileFlakeCount ? "new-year-flake" : "new-year-flake new-year-flake-extra"}
+              style={style}
+              focusable="false"
+            />
+          ))}
+        </div>
       </div>
     </>
   );

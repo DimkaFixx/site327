@@ -29,10 +29,62 @@
 
 .new-year-garland {
   height: 17px;
+  transition: filter 180ms ease;
   background:
     radial-gradient(ellipse at center, #fff5cf 0 2px, #f1c437 3px, transparent 7px) 0 1px / 56px 16px repeat-x,
     radial-gradient(ellipse at center, #fff5cf 0 1px, #e0a03c 2px, transparent 6px) 28px -3px / 56px 16px repeat-x,
     radial-gradient(ellipse at 50% -7px, transparent 25px, #80651f 26px 28px, transparent 29px) 0 -18px / 56px 32px repeat-x;
+}
+
+.new-year-garland.is-off {
+  filter: grayscale(1) brightness(0.35);
+}
+
+button.new-year-cord,
+button.new-year-cord:hover {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  width: 44px;
+  height: 46px;
+  padding: 0;
+  background: transparent;
+  transform: translateY(var(--pull));
+  transition: transform 320ms cubic-bezier(0.25, 1.6, 0.5, 1);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+button.new-year-cord:active {
+  transition: none;
+  cursor: grabbing;
+}
+
+.new-year-cord::before {
+  content: "";
+  position: absolute;
+  bottom: 14px;
+  width: 2px;
+  height: 100px;
+  background: repeating-linear-gradient(45deg, #ffe7a0 0 2px, #b37d27 2px 4px);
+}
+
+.new-year-cord::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  width: 13px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8cc, #edb938 38%, #955111 80%);
+  box-shadow: 0 2px 4px #0008;
+}
+
+.new-year-cord:focus-visible {
+  outline: 2px solid #ffe7a0;
+  outline-offset: -2px;
 }
 
 .new-year-flake {
@@ -43,7 +95,8 @@
   margin-left: calc(var(--flake-size) / -2);
   color: #e9f4ff;
   opacity: var(--flake-opacity);
-  animation: new-year-fall var(--flake-duration) var(--flake-delay) linear infinite;
+  animation: new-year-fall var(--flake-duration) linear infinite;
+  animation-delay: calc(var(--flake-delay) + var(--flake-duration) * var(--scroll-phase, -1));
 }
 
 @keyframes new-year-fall {
@@ -99,6 +152,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  button.new-year-cord,
+  button.new-year-cord:hover,
+  .new-year-garland {
+    transition: none;
+  }
+
   .new-year-flake {
     display: none;
   }
