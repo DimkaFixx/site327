@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from app.config import get_settings
 
 
-DISCORD_API_URL = "https://discord-bot-proxy.dimkafixx.ru/v10"
+DISCORD_API_URL = "https://discord.com/api/v10"
 logger = logging.getLogger(__name__)
 
 
@@ -14,7 +14,6 @@ async def send_verification_code(discord_id: str, nickname: str, code: str) -> N
     settings = get_settings()
     headers = {
         "Authorization": f"Bot {settings.discord_bot_token}",
-        "X-Relay-Token": settings.discord_bot_proxy_auth_token,
         "Content-Type": "application/json",
     }
     message = (
@@ -23,7 +22,7 @@ async def send_verification_code(discord_id: str, nickname: str, code: str) -> N
         "Код действует ограниченное время. Если вы не запрашивали вход, просто проигнорируйте это сообщение."
     )
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
+        async with httpx.AsyncClient(timeout=12.0, trust_env=False) as client:
             channel_response = await client.post(
                 f"{DISCORD_API_URL}/users/@me/channels",
                 headers=headers,
@@ -45,7 +44,7 @@ async def send_verification_code(discord_id: str, nickname: str, code: str) -> N
             payload = {}
         discord_code = payload.get("code")
         logger.warning(
-            "Discord proxy request failed: status=%s discord_code=%s path=%s",
+            "Discord API request failed: status=%s discord_code=%s path=%s",
             status_code,
             discord_code,
             exc.request.url.path if exc.request else "unknown",
@@ -67,5 +66,5 @@ async def send_verification_code(discord_id: str, nickname: str, code: str) -> N
             ) from exc
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Discord не работает или не принял сообщение. Попросите код у администратора.") from exc
     except (httpx.HTTPError, KeyError) as exc:
-        logger.warning("Discord proxy connection/response failed: error=%s", type(exc).__name__)
+        logger.warning("Discord API connection/response failed: error=%s", type(exc).__name__)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Discord не работает или недоступен. Попросите код у администратора.") from exc

@@ -33,7 +33,8 @@ class Settings(BaseSettings):
     login_rate_limit_max_attempts: int
     unknown_nickname_max_attempts: int
     discord_bot_token: str
-    discord_bot_proxy_auth_token: str
+    # Accept legacy .env files while keeping validation for other unknown keys.
+    discord_bot_proxy_auth_token: str = Field(default="", exclude=True, repr=False)
     discord_code_ttl_seconds: int
     discord_code_resend_cooldown_seconds: int
     discord_code_max_sends: int

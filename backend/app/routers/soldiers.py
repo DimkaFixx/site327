@@ -5,7 +5,8 @@ from app.repositories.docs_store import resolve_doc_access
 from app.repositories.forms_store import resolve_access
 from app.repositories.regulations_store import get_equipment_for_soldier
 from app.schemas.models import CompetenciesResponse, EquipmentResponse, LoginResponse, Soldier
-from app.services.sheets import fetch_soldiers, find_soldier, get_competencies_for_soldier, public_soldier, sync_competencies_from_sheet, sync_medals_from_sheet, sync_online_from_sheet, sync_soldiers_from_sheet
+from app.services.sheets import fetch_soldiers, find_soldier, get_competencies_for_soldier, public_soldier
+from app.services.sync import sync_tables
 from app.utils.security import is_current_admin, is_docs_manager, require_admin, require_ready_session
 
 router = APIRouter(prefix="/api")
@@ -69,16 +70,16 @@ async def soldier_competencies(nickname: str, request: Request) -> CompetenciesR
 @router.post("/admin/soldiers-sync")
 async def admin_sync_soldiers(request: Request) -> dict[str, int]:
     require_admin(request)
-    soldiers_synced = await sync_soldiers_from_sheet()
-    online_rows = await sync_online_from_sheet()
-    log_admin_event(request, "sync_soldiers", details={"soldiers": soldiers_synced, "online_rows": online_rows})
-    return {"soldiers": soldiers_synced, "online_rows": online_rows}
+    result = await sync_tables("admin", ("soldiers", "online"))
+    details = {"soldiers": result["soldiers"], "online_rows": result["online"]}
+    log_admin_event(request, "sync_soldiers", details=details)
+    return details
 
 
 @router.post("/admin/competencies-sync")
 async def admin_sync_competencies(request: Request) -> dict[str, int]:
     require_admin(request)
-    rows_synced = await sync_competencies_from_sheet()
-    medals_rows = await sync_medals_from_sheet()
-    log_admin_event(request, "sync_competencies", details={"rows": rows_synced, "medals_rows": medals_rows})
-    return {"rows": rows_synced, "medals_rows": medals_rows}
+    result = await sync_tables("admin", ("competencies", "medals"))
+    details = {"rows": result["competencies"], "medals_rows": result["medals"]}
+    log_admin_event(request, "sync_competencies", details=details)
+    return details

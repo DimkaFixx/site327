@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -13,6 +14,8 @@ from app.config import get_settings
 from app.repositories.database import competencies_sheet_cache, db_session, medals_sheet_cache, online_sheet_cache, refresh_sessions, soldiers_cache, users, verification_codes
 from app.schemas.models import CompetenciesResponse, CompetencyItem, MedalItem, OnlineDay, OnlineStats, ProfileCompetenciesResponse, Soldier
 
+
+logger = logging.getLogger("uvicorn.error.sheets")
 
 HEADER_ALIASES = {
     "nickname": ("ник", "никнейм", "nickname", "name", "позывной"),
@@ -129,6 +132,7 @@ def _resolve_sheet_range(service: Any, sheet_gid: str | None = None) -> str:
         if str(properties.get("sheetId")) == target_gid:
             return _quote_sheet_title(str(properties["title"]))
     if sheets:
+        logger.warning("Google Sheets gid=%s not found, using first sheet", target_gid)
         title = str(sheets[0]["properties"]["title"])
         return _quote_sheet_title(title)
     raise HTTPException(status.HTTP_502_BAD_GATEWAY, "В Google-таблице не найдены листы для чтения")
@@ -263,10 +267,10 @@ def has_cached_online() -> bool:
         return db.execute(select(online_sheet_cache.c.id).where(online_sheet_cache.c.id == 1)).scalar_one_or_none() is not None
 
 
-async def sync_online_from_sheet() -> int:
+async def sync_online_from_sheet() -> int | None:
     gid = get_settings().google_online_sheet_gid.strip()
     if not gid:
-        return 0
+        return None
     rows = await asyncio.to_thread(_fetch_sheet_rows_for_gid, gid)
     with db_session() as db:
         db.execute(delete(online_sheet_cache).where(online_sheet_cache.c.id == 1))
@@ -285,10 +289,10 @@ def has_cached_medals() -> bool:
         return db.execute(select(medals_sheet_cache.c.id).where(medals_sheet_cache.c.id == 1)).scalar_one_or_none() is not None
 
 
-async def sync_medals_from_sheet() -> int:
+async def sync_medals_from_sheet() -> int | None:
     gid = get_settings().google_medals_sheet_gid.strip()
     if not gid:
-        return 0
+        return None
     rows = await asyncio.to_thread(_fetch_sheet_rows_for_gid, gid)
     with db_session() as db:
         db.execute(delete(medals_sheet_cache).where(medals_sheet_cache.c.id == 1))

@@ -68,7 +68,7 @@ async def startup() -> None:
     init_db()
     cleanup_unused_uploads()
     if not has_cached_soldiers() or not has_cached_competencies() or (settings.google_online_sheet_gid.strip() and not has_cached_online()) or (settings.google_medals_sheet_gid.strip() and not has_cached_medals()):
-        await sync_all_tables()
+        await sync_all_tables("startup")
         cleanup_unused_uploads()
     sync_task = asyncio.create_task(soldiers_sync_loop())
 
@@ -84,5 +84,5 @@ async def shutdown() -> None:
 async def soldiers_sync_loop() -> None:
     while True:
         await asyncio.sleep(seconds_until_next_sync())
-        await sync_all_tables()
+        await sync_all_tables("schedule")
         cleanup_unused_uploads()
