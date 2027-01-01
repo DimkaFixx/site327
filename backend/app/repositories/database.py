@@ -138,8 +138,12 @@ def _connect_args(database_url: str) -> dict[str, object]:
 
 
 def create_db_engine() -> Engine:
-    settings = get_settings()
-    return create_engine(settings.database_url, connect_args=_connect_args(settings.database_url))
+    database_url = get_settings().database_url
+    # SQLAlchemy 2.0 defaults to psycopg2, but the image ships psycopg 3.
+    scheme, separator, rest = database_url.partition("://")
+    if separator and scheme in {"postgres", "postgresql", "postgresql+psycopg2"}:
+        database_url = f"postgresql+psycopg://{rest}"
+    return create_engine(database_url, connect_args=_connect_args(database_url))
 
 
 engine = create_db_engine()
