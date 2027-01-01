@@ -3,6 +3,7 @@ import asyncio
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -16,6 +17,18 @@ from app import config
 with patch.object(config, "get_settings", return_value=SimpleNamespace(database_url="sqlite://")):
     from app.repositories import database
     from app.services import sheets, sync
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_every_five_minutes(self):
+        for minute in range(1, 60, 5):
+            with self.subTest(minute=minute):
+                self.assertEqual(sheets.seconds_until_next_sync(datetime(2027, 1, 2, 10, minute)), 300)
+
+    def test_next_slot_and_midnight(self):
+        self.assertEqual(sheets.seconds_until_next_sync(datetime(2027, 1, 2, 23, 30, 59, 500000)), 0.5)
+        self.assertEqual(sheets.seconds_until_next_sync(datetime(2027, 1, 2, 23, 59, 30)), 90)
+        self.assertEqual(sheets.seconds_until_next_sync(datetime(2027, 1, 3, 0, 0)), 60)
 
 
 class SyncTests(unittest.IsolatedAsyncioTestCase):

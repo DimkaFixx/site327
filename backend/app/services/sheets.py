@@ -638,7 +638,7 @@ def seconds_until_next_sync(now: datetime | None = None) -> float:
     candidates: list[datetime] = []
     for hour_offset in range(2):
         base = current.replace(second=0, microsecond=0) + timedelta(hours=hour_offset)
-        for minute in (1, 6):
+        for minute in range(1, 60, 5):
             candidate = base.replace(minute=minute)
             if candidate > current:
                 candidates.append(candidate)

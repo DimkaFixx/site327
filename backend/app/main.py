@@ -10,13 +10,7 @@ from app.config import get_settings
 from app.repositories.database import init_db
 from app.routers import admin, auth, docs, forms, health, home, soldiers, sync, uploads, whats_new
 from app.routers.uploads import cleanup_unused_uploads
-from app.services.sheets import (
-    has_cached_competencies,
-    has_cached_medals,
-    has_cached_online,
-    has_cached_soldiers,
-    seconds_until_next_sync,
-)
+from app.services.sheets import seconds_until_next_sync
 from app.services.sync import sync_all_tables
 from app.utils.security import verify_csrf
 
@@ -66,10 +60,8 @@ app.include_router(whats_new.router)
 async def startup() -> None:
     global sync_task
     init_db()
+    await sync_all_tables("startup")
     cleanup_unused_uploads()
-    if not has_cached_soldiers() or not has_cached_competencies() or (settings.google_online_sheet_gid.strip() and not has_cached_online()) or (settings.google_medals_sheet_gid.strip() and not has_cached_medals()):
-        await sync_all_tables("startup")
-        cleanup_unused_uploads()
     sync_task = asyncio.create_task(soldiers_sync_loop())
 
 
