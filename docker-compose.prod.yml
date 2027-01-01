@@ -6,7 +6,7 @@ services:
       - path: ./backend/.env
         required: true
     extra_hosts:
-      - "host.docker.internal:172.30.0.1"
+      - "host.docker.internal:172.17.0.1"
     environment:
       FORMS_STORE_PATH: /app/data/forms.json
       DOCS_STORE_PATH: /app/data/docs.json
