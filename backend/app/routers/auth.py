@@ -3,8 +3,8 @@ import re
 from fastapi import APIRouter, Body, HTTPException, Request, Response, status
 
 from app.config import get_settings
-from app.repositories.sessions import is_refresh_token_active, revoke_refresh_token, revoke_user_refresh_tokens
-from app.repositories.users import ensure_user, set_user_password
+from app.repositories.sessions import hash_token, is_session_active, revoke_refresh_token, revoke_user_refresh_tokens
+from app.repositories.users import ensure_user, get_user, set_user_password
 from app.repositories.verification import can_resend_verification, create_verification, generate_code, get_active_verification, mark_code_resent, verify_code
 from app.schemas.models import LoginRequest, LoginResponse, PasswordPayload, RefreshRequest, VerificationCodePayload
 from app.services.auth import authenticate_login, build_login_response
@@ -112,12 +112,17 @@ async def refresh_session(request: Request, response: Response, payload: Refresh
     if not refresh_token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token required")
     session = decode_token(refresh_token, expected_type="refresh")
-    if not is_refresh_token_active(refresh_token):
+    nickname = session["nickname"]
+    if not is_session_active(hash_token(refresh_token), nickname, session["uid"]):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token revoked")
-    soldier = find_soldier(str(session.get("nickname", "")))
+    user = get_user(nickname)
+    if not user or user["id"] != session["uid"]:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account no longer exists")
+    soldier = find_soldier(nickname)
     if soldier is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Профиль больше не найден")
-    user = ensure_user(soldier.nickname)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Профиль больше не найден")
+    if not user.get("password_hash") and user["normalized_nickname"] != get_settings().default_admin_name:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Restart registration")
     revoke_refresh_token(refresh_token)
     return build_login_response(soldier, user, response=response)
 

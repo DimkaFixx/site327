@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from app.config import get_settings
 from app.repositories.docs_store import resolve_doc_access
 from app.repositories.forms_store import resolve_access
-from app.repositories.sessions import store_refresh_token
+from app.repositories.sessions import hash_token, store_refresh_token
 from app.repositories.users import ensure_user, verify_password
 from app.schemas.models import LoginRequest, LoginResponse, Soldier
 from app.services.sheets import public_soldier
@@ -31,7 +31,10 @@ def build_login_response(
     doc_access = resolve_doc_access(soldier, is_admin)
     setup_required = (not is_default_admin and not bool(user.get("password_hash"))) if requires_password_setup is None else requires_password_setup
     setup_required = setup_required or requires_discord_verification
+    refresh_token = create_refresh_token(soldier.nickname, user["id"])
     token = create_token(
+        user_id=user["id"],
+        session_hash=hash_token(refresh_token),
         nickname=soldier.nickname,
         is_admin=is_admin,
         is_docs_manager=docs_manager,
@@ -43,7 +46,6 @@ def build_login_response(
         setup_required=setup_required,
         discord_verified=discord_verified,
     )
-    refresh_token = create_refresh_token(soldier.nickname)
     store_refresh_token(refresh_token, soldier.nickname, token_expires_at(refresh_token))
     if response is not None:
         set_auth_cookies(response, token, refresh_token)

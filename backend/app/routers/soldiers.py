@@ -7,17 +7,23 @@ from app.repositories.regulations_store import get_equipment_for_soldier
 from app.schemas.models import CompetenciesResponse, EquipmentResponse, LoginResponse, Soldier
 from app.services.sheets import fetch_soldiers, find_soldier, get_competencies_for_soldier, public_soldier
 from app.services.sync import sync_tables
-from app.utils.security import is_current_admin, is_docs_manager, require_admin, require_ready_session
+from app.utils.security import get_session, is_current_admin, is_docs_manager, require_admin, require_ready_session
 
 router = APIRouter(prefix="/api")
 
 
 @router.get("/me", response_model=LoginResponse)
 async def me(request: Request) -> LoginResponse:
-    session = require_ready_session(request)
+    session = get_session(request)
     soldier = find_soldier(session["nickname"])
     if soldier is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Профиль больше не найден")
+    if session.get("setup_required"):
+        verified = bool(session.get("discord_verified"))
+        return LoginResponse(
+            token="", profile=public_soldier(soldier), is_admin=False,
+            requires_discord_verification=not verified, requires_password_setup=verified,
+        )
     is_admin = is_current_admin(soldier.nickname)
     form_access = resolve_access(soldier, is_admin)
     doc_access = resolve_doc_access(soldier, is_admin)

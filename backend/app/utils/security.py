@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import HTTPException, Request, Response, status
 
 from app.config import get_settings
+from app.repositories.sessions import is_session_active
 from app.repositories.users import get_user, normalize_nickname
 
 
@@ -31,6 +32,8 @@ def _b64decode(payload: str) -> bytes:
 def create_token(
     nickname: str,
     is_admin: bool,
+    user_id: int,
+    session_hash: str | None = None,
     is_docs_manager: bool = False,
     is_officer: bool = False,
     is_instructor: bool = False,
@@ -46,6 +49,8 @@ def create_token(
     issued_at = int(time.time())
     body = {
         "typ": token_type,
+        "uid": user_id,
+        "sid": session_hash,
         "nickname": nickname,
         "is_admin": is_admin,
         "is_docs_manager": is_docs_manager,
@@ -69,10 +74,11 @@ def create_token(
     return f"{encoded_body}.{_b64encode(signature)}"
 
 
-def create_refresh_token(nickname: str) -> str:
+def create_refresh_token(nickname: str, user_id: int) -> str:
     settings = get_settings()
     return create_token(
         nickname=nickname,
+        user_id=user_id,
         is_admin=False,
         is_officer=False,
         is_instructor=False,
@@ -111,13 +117,12 @@ def decode_token(token: str, expected_type: str = "access") -> dict[str, Any]:
         payload = json.loads(_b64decode(encoded_body))
     except (binascii.Error, json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token") from exc
-    if int(payload.get("exp", 0)) < int(time.time()):
+    if not isinstance(payload, dict) or payload.get("typ") != expected_type:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token type")
+    if not isinstance(payload.get("uid"), int) or not payload.get("nickname"):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in again")
+    if payload.get("exp", 0) <= int(time.time()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token expired")
-    token_type = payload.get("typ")
-    if expected_type == "refresh" and token_type != "refresh":
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token type")
-    if expected_type == "access" and token_type not in (None, "access"):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token type")
     return payload
 
 
@@ -128,7 +133,11 @@ def get_session(request: Request) -> dict[str, Any]:
         token = auth.removeprefix("Bearer ").strip()
     if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authorization required")
-    return decode_token(token)
+    session = decode_token(token)
+    sid = session.get("sid")
+    if not sid or not is_session_active(sid, session["nickname"], session["uid"]):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired")
+    return session
 
 
 def set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:

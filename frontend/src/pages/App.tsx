@@ -218,11 +218,6 @@ function formatList(value: string[]) {
   return value.join("\n");
 }
 
-const storageSession = () => {
-  const raw = localStorage.getItem("star327_session");
-  return raw ? (JSON.parse(raw) as Session) : null;
-};
-
 function profileRows(profile: Soldier) {
   const awardValue = Object.entries(profile.raw).find(([key]) => normalizeProfileFieldKey(key) === "наг")?.[1];
   const awardStatus = String(awardValue ?? "").trim().toLocaleLowerCase();
@@ -2539,7 +2534,7 @@ function RegulationsPage() {
 
 export function App() {
   const [route, setRoute] = useState(window.location.hash || "#/");
-  const [session, setSession] = useState<Session | null>(storageSession);
+  const [session, setSession] = useState<Session | null>(null);
   const [isSessionRestoring, setIsSessionRestoring] = useState(true);
   const [sessionRestoreError, setSessionRestoreError] = useState("");
   const [view, setView] = useState<View>("me");
@@ -2595,7 +2590,7 @@ export function App() {
       const message = error instanceof Error ? error.message : "Не удалось проверить сессию";
       if (message === "Сессия истекла, войдите заново") {
         setSession(null);
-      } else if (!storageSession()) {
+      } else {
         setSessionRestoreError("Не удалось связаться с сервером. Проверьте соединение и повторите попытку.");
       }
     } finally {

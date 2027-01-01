@@ -12,7 +12,7 @@ from app.routers import admin, auth, docs, forms, health, home, soldiers, sync, 
 from app.routers.uploads import cleanup_unused_uploads
 from app.services.sheets import seconds_until_next_sync
 from app.services.sync import sync_all_tables
-from app.utils.security import verify_csrf
+from app.utils.security import clear_auth_cookies, verify_csrf
 
 
 settings = get_settings()
@@ -46,7 +46,13 @@ async def csrf_middleware(request, call_next):
             verify_csrf(request)
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-    return await call_next(request)
+    response = await call_next(request)
+    if request.url.path in {"/api/me", "/api/auth/refresh"}:
+        response.headers["Cache-Control"] = "no-store"
+    # An expired access cookie alone must not remove a valid refresh cookie.
+    if request.url.path == "/api/auth/refresh" and response.status_code == 401:
+        clear_auth_cookies(response)
+    return response
 
 app.include_router(health.router)
 app.include_router(home.router)
