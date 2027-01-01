@@ -1,3 +1,12 @@
+{
+	servers {
+		trusted_proxies static {$EDGE_PROXY_IP:172.19.0.2}
+		trusted_proxies_strict
+	}
+}
+
 :80 {
-    reverse_proxy frontend:8080
+	reverse_proxy frontend:8080 {
+		header_up X-Real-IP {client_ip}
+	}
 }

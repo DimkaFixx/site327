@@ -226,6 +226,9 @@ def require_ready_session(request: Request) -> dict[str, Any]:
 
 def require_sync_secret(request: Request) -> None:
     provided = request.headers.get("X-Token-Secret", "")
-    expected = get_settings().token_secret
-    if not provided or not hmac.compare_digest(provided, expected):
+    settings = get_settings()
+    expected = settings.sync_secret.strip()
+    if not expected or expected == settings.token_secret:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    if not provided or not hmac.compare_digest(provided.encode(), expected.encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid sync token")

@@ -69,6 +69,8 @@ async def admin_upload_image(request: Request, file: UploadFile = File(...)) -> 
             with Image.open(BytesIO(content)) as image:
                 if image.width * image.height > settings.max_upload_pixels:
                     raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Слишком большое разрешение изображения")
+                if image.format != output_format[0]:
+                    raise HTTPException(status.HTTP_400_BAD_REQUEST, "Формат файла не соответствует типу изображения")
                 image.verify()
             if output_format[0] == "GIF":
                 # Re-encoding GIF as a still PNG discards its animation.

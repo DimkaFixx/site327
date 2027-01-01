@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     admin_nickname: str
     admin_password: str
     token_secret: str
+    sync_secret: str = Field(default="", repr=False)
+    enable_api_docs: bool = True
     token_ttl_seconds: int
     refresh_token_ttl_seconds: int
     forms_store_path: str

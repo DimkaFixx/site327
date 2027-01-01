@@ -16,7 +16,11 @@ from app.utils.security import verify_csrf
 
 
 settings = get_settings()
-app = FastAPI(title="327 Star Corp API", version="0.1.0")
+app = FastAPI(
+    title="327 Star Corp API",
+    version="0.1.0",
+    openapi_url="/openapi.json" if settings.enable_api_docs else None,
+)
 sync_task: asyncio.Task | None = None
 
 uploads_path = Path(settings.uploads_path)

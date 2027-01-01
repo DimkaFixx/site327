@@ -13,3 +13,5 @@ data/*
 .pytest_cache
 .ruff_cache
 .mypy_cache
+.creditials.json
+.credentials.json

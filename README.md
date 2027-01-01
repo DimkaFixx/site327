@@ -141,56 +141,30 @@ docker compose logs -f
 
 ## Production: Linux + HTTPS + PostgreSQL
 
-Для production используй отдельный файл [docker-compose.prod.yml](docker-compose.prod.yml): он запускает frontend, backend и Caddy. Backend подключается к уже существующему PostgreSQL через `DATABASE_URL`; снаружи открыты только порты `80` и `443` Caddy.
+### 1. Сеть и HTTPS
 
-### 1. Подготовь сервер и DNS
-
-Нужен Linux-сервер с публичным IPv4, домен и права root/sudo. Создай A-запись домена, например `portal.example.com`, на IP сервера. До запуска убедись, что порты `80/tcp` и `443/tcp` открыты в firewall/панели хостинга.
-
-Установи Docker Engine и Docker Compose Plugin по [официальной инструкции Docker](https://docs.docker.com/engine/install/ubuntu/). Затем скопируй проект на сервер и перейди в его каталог:
+В production внешний Caddy завершает HTTPS и направляет запросы через существующую сеть `proxy_net` на порт 80 Caddy проекта. Проект не публикует порты на хосте. Направляй домен на VPS, где запущен внешний Caddy. Проверь его IP в общей сети:
 
 ```bash
-git clone <repo-url> site327
-cd site327
+docker network inspect proxy_net --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'
 ```
+
+По умолчанию внутренний Caddy доверяет заголовкам только от `172.19.0.2`. Если у внешнего Caddy другой адрес, задай `SITE327_EDGE_IP` в файле `.env` рядом с Compose без маски подсети. Пример для другого адреса — `SITE327_EDGE_IP=172.19.0.5`. После смены адреса пересоздай Caddy проекта. При несовпадении пользователи могут попасть под общий лимит прокси. Внешний Caddy должен очищать входящие заголовки клиента и передавать проверенный IP.
 
 ### 2. Создай production-настройки
 
-```bash
-cp deploy/.env.production.example deploy/.env.production
-cp backend/.env.example backend/.env
-nano deploy/.env.production
-nano backend/.env
-```
-
-В `deploy/.env.production` укажи домен без `https://`:
-
-```env
-DOMAIN=portal.example.com
-```
+При первом развёртывании скопируй `backend/.env.example` в `backend/.env`. Сохрани существующий файл при обновлении.
 
 В `backend/.env` укажи строку подключения к уже существующему PostgreSQL и свой домен:
 
 ```env
-DATABASE_URL=postgresql+psycopg://postgres:POSTGRES_PASSWORD@172.30.0.1:5432/site327_db
+DATABASE_URL=postgresql+psycopg://SITE_USER:POSTGRES_PASSWORD@host.docker.internal:5432/327_site
 CORS_ORIGINS=https://portal.example.com
-COOKIE_SECURE=true
 COOKIE_SAMESITE=lax
-TRUSTED_PROXY_IPS=172.30.0.0/24
 TOKEN_SECRET=long-random-secret
 ```
 
-В примере используется существующий PostgreSQL-пользователь `postgres` и база `site327_db`; замени только `POSTGRES_PASSWORD` на его пароль. `172.30.0.1` — gateway хоста в сети приложения `172.30.0.0/24`, а backend получает адрес `172.30.0.2`. Чтобы PostgreSQL оставался закрытым от интернета, в `postgresql.conf` укажи только локальный адрес и этот Docker gateway:
-
-```conf
-listen_addresses = 'localhost,172.30.0.1'
-```
-
-В `pg_hba.conf` разреши только backend-сеть:
-
-```conf
-host    site327_db    postgres    172.30.0.0/24    scram-sha-256
-```
+Подставь своего пользователя, пароль и случайный секрет. В этой конфигурации `host.docker.internal` указывает на `172.17.0.1`, а подсеть приложения — `172.30.0.0/24`. Production Compose включает Secure для cookie, отключает OpenAPI и доверяет заголовку адреса от Nginx из сети приложения. Не подключай к ней посторонние контейнеры.
 
 Если PostgreSQL находится на другом сервере, используй его DNS-имя или IP вместо `172.30.0.1` и разреши подключение с IP приложения в настройках PostgreSQL/firewall.
 
@@ -206,14 +180,19 @@ docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs -f caddy backend
 ```
 
-Caddy автоматически запрашивает и продлевает HTTPS-сертификат, когда DNS домена указывает на сервер, а порты 80 и 443 доступны извне. После успешного запуска открой `https://portal.example.com`. Automatic HTTPS Caddy требует доступного публичного домена и этих портов. [Документация Caddy](https://caddyserver.com/docs/quick-starts/https)
-
 ### 4. Обновление и резервные копии
 
+На VPS с 1 ГБ ОЗУ собирай образы последовательно. Том данных сохраняется.
+
 ```bash
-git pull
-docker compose -f docker-compose.prod.yml up -d --build
+git pull --ff-only
+docker compose -f docker-compose.prod.yml build backend
+docker compose -f docker-compose.prod.yml build frontend
+docker compose -f docker-compose.prod.yml up -d --force-recreate
+docker compose -f docker-compose.prod.yml logs --tail=20 frontend
 ```
+
+После открытия сайта проверь, что в логах виден клиентский IP. Nginx ограничивает частоту запросов отдельно для каждого IP. Общий предел API составляет 10 запросов в секунду с запасом на всплеск в 30 запросов. Загрузка картинок из `/api/uploads/` исключена из этого счётчика. Вход и проверка кодов вместе получают 5 запросов в минуту, отправка изображений — 5, ручная синхронизация — 2. Допускаются короткие всплески. При превышении лимита сервер возвращает 429. Запланированные обновления листов идут внутри backend.
 
 Резервная копия JSON-данных и загрузок backend:
 
@@ -371,11 +350,11 @@ Backend читает лист таблицы через Google Sheets API от s
 POST /api/admin/soldiers-sync
 ```
 
-Принудительно обновить все листы (состав, компетенции, онлайн, медали) можно по секрету `TOKEN_SECRET` без админ-сессии:
+Для вызова системного API задай отдельный случайный `SYNC_SECRET` в `backend/.env` и пересоздай backend. Если ключ пуст или совпадает с `TOKEN_SECRET`, маршрут возвращает 404. Админка и расписание работают без ключа. Пример запроса с установленной переменной окружения:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/system/sync \
-  -H "X-Token-Secret: $TOKEN_SECRET"
+curl -X POST https://portal.example.com/api/system/sync \
+  -H "X-Token-Secret: $SYNC_SECRET"
 ```
 
 Ответ содержит количество прочитанных строк по каждому листу и ошибки:
