@@ -143,6 +143,8 @@ def create_db_engine() -> Engine:
     scheme, separator, rest = database_url.partition("://")
     if separator and scheme in {"postgres", "postgresql", "postgresql+psycopg2"}:
         database_url = f"postgresql+psycopg://{rest}"
+    if database_url.startswith("postgresql"):
+        return create_engine(database_url, pool_size=2, max_overflow=3, pool_pre_ping=True)
     return create_engine(database_url, connect_args=_connect_args(database_url))
 
 

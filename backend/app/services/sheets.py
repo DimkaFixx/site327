@@ -1,6 +1,5 @@
-import asyncio
-import logging
 import re
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -14,8 +13,6 @@ from app.config import get_settings
 from app.repositories.database import competencies_sheet_cache, db_session, medals_sheet_cache, online_sheet_cache, refresh_sessions, soldiers_cache, users, verification_codes
 from app.schemas.models import CompetenciesResponse, CompetencyItem, MedalItem, OnlineDay, OnlineStats, ProfileCompetenciesResponse, Soldier
 
-
-logger = logging.getLogger("uvicorn.error.sheets")
 
 HEADER_ALIASES = {
     "nickname": ("ник", "никнейм", "nickname", "name", "позывной"),
@@ -94,48 +91,37 @@ def _pick(row: dict[str, Any], field: str) -> str:
     return ""
 
 
-def _find_header_index(rows: list[list[str]]) -> int:
+def _find_header_index(rows: list[list[Any]]) -> int:
     nickname_aliases = HEADER_ALIASES["nickname"]
     for index, row in enumerate(rows):
-        normalized = {_clean_header(cell) for cell in row}
+        normalized = {_clean_header(str(cell)) for cell in row}
         if any(alias in normalized for alias in nickname_aliases):
             return index
     return 0
 
 
-def _rows_to_dicts(rows: list[list[Any]]) -> list[dict[str, Any]]:
+def _rows_to_dicts(rows: list[list[Any]]) -> Iterator[dict[str, Any]]:
     if not rows:
-        return []
-    header_index = _find_header_index([[str(cell) for cell in row] for row in rows])
+        return
+    header_index = _find_header_index(rows)
     headers = [str(cell) for cell in rows[header_index]]
-    result: list[dict[str, Any]] = []
-    for row in rows[header_index + 1 :]:
-        values = list(row) + [""] * max(0, len(headers) - len(row))
-        result.append(dict(zip(headers, values, strict=False)))
-    return result
+    for index in range(header_index + 1, len(rows)):
+        row = rows[index]
+        yield {key: row[i] if i < len(row) else "" for i, key in enumerate(headers)}
 
 
-def _quote_sheet_title(title: str) -> str:
-    return "'" + title.replace("'", "''") + "'"
-
-
-def _resolve_sheet_range(service: Any, sheet_gid: str | None = None) -> str:
-    settings = get_settings()
-    if settings.google_sheet_range.strip():
-        return settings.google_sheet_range.strip()
-
-    metadata = service.spreadsheets().get(spreadsheetId=settings.google_sheet_id, fields="sheets(properties(sheetId,title))").execute()
-    target_gid = str(sheet_gid or settings.google_sheet_gid)
-    sheets = metadata.get("sheets", [])
-    for sheet in sheets:
-        properties = sheet.get("properties", {})
-        if str(properties.get("sheetId")) == target_gid:
-            return _quote_sheet_title(str(properties["title"]))
-    if sheets:
-        logger.warning("Google Sheets gid=%s not found, using first sheet", target_gid)
-        title = str(sheets[0]["properties"]["title"])
-        return _quote_sheet_title(title)
-    raise HTTPException(status.HTTP_502_BAD_GATEWAY, "В Google-таблице не найдены листы для чтения")
+def _sheet_range(properties: dict[str, Any]) -> str:
+    grid = properties["gridProperties"]
+    columns = grid["columnCount"]
+    rows = grid["rowCount"]
+    if columns < 1 or rows < 1:
+        raise ValueError("Invalid Google Sheets grid dimensions")
+    letters = ""
+    while columns:
+        columns, digit = divmod(columns - 1, 26)
+        letters = chr(ord("A") + digit) + letters
+    title = properties["title"].replace("'", "''")
+    return f"'{title}'!A1:{letters}{rows}"
 
 
 def _row_to_soldier(index: int, row: dict[str, Any]) -> Soldier | None:
@@ -169,39 +155,63 @@ def _row_to_soldier(index: int, row: dict[str, Any]) -> Soldier | None:
     )
 
 
-def _fetch_sheet_rows_for_gid(sheet_gid: str, value_render_option: str | None = None) -> list[list[Any]]:
-    settings = get_settings()
-    credentials_path = settings.google_credentials_path
-    if not credentials_path.exists():
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Файл Google service account не найден: {credentials_path}",
-        )
+class SheetReader:
+    """One client and one metadata snapshot for a sequential sync run."""
 
-    try:
-        credentials = Credentials.from_service_account_file(credentials_path, scopes=SHEETS_SCOPES)
-        service = build("sheets", "v4", credentials=credentials, cache_discovery=False)
-        sheet_range = _resolve_sheet_range(service, sheet_gid)
-        request = service.spreadsheets().values().get(
-            spreadsheetId=settings.google_sheet_id,
-            range=sheet_range,
-            **({"valueRenderOption": value_render_option} if value_render_option else {}),
-        )
-        result = request.execute()
-    except (OSError, ValueError, HttpError) as exc:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Не удалось прочитать Google-таблицу через service account. Проверь ключ, доступ к таблице и GOOGLE_SHEET_RANGE.",
-        ) from exc
-    return result.get("values", [])
+    def __init__(self) -> None:
+        self.settings = get_settings()
+        self.service = None
+        self.grids = {}
+        self.started = False
+        self.ready = False
+
+    def close(self) -> None:
+        if self.service is not None:
+            self.service.close()
+            self.service = None
+
+    def _open(self) -> None:
+        path = self.settings.google_credentials_path
+        if not path.exists():
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Файл Google service account не найден: {path}")
+        credentials = Credentials.from_service_account_file(path, scopes=SHEETS_SCOPES)
+        self.service = build("sheets", "v4", credentials=credentials, cache_discovery=False)
+        if not self.settings.google_sheet_range.strip():
+            metadata = self.service.spreadsheets().get(
+                spreadsheetId=self.settings.google_sheet_id,
+                fields="sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))",
+            ).execute()
+            for sheet in metadata.get("sheets", []):
+                props = sheet["properties"]
+                self.grids[str(props["sheetId"])] = props
+        self.ready = True
+
+    def read(self, gid: str) -> list[list[Any]]:
+        try:
+            if not self.started:
+                self.started = True
+                self._open()
+            if not self.ready:
+                raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Не удалось открыть таблицу для синхронизации")
+            target = self.settings.google_sheet_range.strip()
+            if not target:
+                props = self.grids.get(gid.strip())
+                if not props or not props.get("gridProperties"):
+                    raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Не найден лист с gid={gid} или его размеры")
+                target = _sheet_range(props)
+            result = self.service.spreadsheets().values().get(
+                spreadsheetId=self.settings.google_sheet_id, range=target,
+            ).execute()
+            return result.get("values", [])
+        except (OSError, ValueError, HttpError) as exc:
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY,
+                "Не удалось прочитать Google-таблицу. Проверь ключ, доступ и GOOGLE_SHEET_RANGE.",
+            ) from exc
 
 
-def _fetch_sheet_rows() -> list[list[Any]]:
-    return _fetch_sheet_rows_for_gid(get_settings().google_sheet_gid)
-
-
-async def fetch_soldiers_from_sheet() -> list[Soldier]:
-    rows = await asyncio.to_thread(_fetch_sheet_rows)
+def fetch_soldiers_from_sheet(reader: SheetReader) -> list[Soldier]:
+    rows = reader.read(get_settings().google_sheet_gid)
     soldiers: list[Soldier] = []
 
     for index, row in enumerate(_rows_to_dicts(rows), start=1):
@@ -248,8 +258,8 @@ def has_cached_competencies() -> bool:
         return db.execute(select(competencies_sheet_cache.c.id).where(competencies_sheet_cache.c.id == 1)).scalar_one_or_none() is not None
 
 
-async def sync_competencies_from_sheet() -> int:
-    rows = await asyncio.to_thread(_fetch_sheet_rows_for_gid, get_settings().google_competencies_sheet_gid)
+def sync_competencies_from_sheet(reader: SheetReader) -> int:
+    rows = reader.read(get_settings().google_competencies_sheet_gid)
     with db_session() as db:
         db.execute(delete(competencies_sheet_cache).where(competencies_sheet_cache.c.id == 1))
         db.execute(insert(competencies_sheet_cache).values(id=1, rows=rows, synced_at=datetime.utcnow()))
@@ -267,11 +277,11 @@ def has_cached_online() -> bool:
         return db.execute(select(online_sheet_cache.c.id).where(online_sheet_cache.c.id == 1)).scalar_one_or_none() is not None
 
 
-async def sync_online_from_sheet() -> int | None:
+def sync_online_from_sheet(reader: SheetReader) -> int | None:
     gid = get_settings().google_online_sheet_gid.strip()
     if not gid:
         return None
-    rows = await asyncio.to_thread(_fetch_sheet_rows_for_gid, gid)
+    rows = reader.read(gid)
     with db_session() as db:
         db.execute(delete(online_sheet_cache).where(online_sheet_cache.c.id == 1))
         db.execute(insert(online_sheet_cache).values(id=1, rows=rows, synced_at=datetime.utcnow()))
@@ -289,11 +299,11 @@ def has_cached_medals() -> bool:
         return db.execute(select(medals_sheet_cache.c.id).where(medals_sheet_cache.c.id == 1)).scalar_one_or_none() is not None
 
 
-async def sync_medals_from_sheet() -> int | None:
+def sync_medals_from_sheet(reader: SheetReader) -> int | None:
     gid = get_settings().google_medals_sheet_gid.strip()
     if not gid:
         return None
-    rows = await asyncio.to_thread(_fetch_sheet_rows_for_gid, gid)
+    rows = reader.read(gid)
     with db_session() as db:
         db.execute(delete(medals_sheet_cache).where(medals_sheet_cache.c.id == 1))
         db.execute(insert(medals_sheet_cache).values(id=1, rows=rows, synced_at=datetime.utcnow()))
@@ -570,8 +580,8 @@ def has_cached_soldiers() -> bool:
         return bool(db.execute(select(func.count()).select_from(soldiers_cache)).scalar_one())
 
 
-async def sync_soldiers_from_sheet() -> int:
-    soldiers = await fetch_soldiers_from_sheet()
+def sync_soldiers_from_sheet(reader: SheetReader) -> int:
+    soldiers = fetch_soldiers_from_sheet(reader)
     unique_soldiers: list[Soldier] = []
     seen: set[str] = set()
     for soldier in soldiers:
