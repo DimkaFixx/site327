@@ -4,6 +4,7 @@ import type { ClipboardEvent, ComponentPropsWithoutRef, Dispatch, ReactNode, Set
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../api/client";
+import { pollVisible } from "../api/poll";
 import { NewYearAdmin, NewYearGreeting } from "../components/NewYearTheme";
 import { WhatsNewDialog } from "../components/WhatsNewDialog";
 import type { AccessGroup, AccessGroupPayload, AccessRules, AuditEventItem, Audience, CompetenciesResponse, DocItem, DocsSection, EquipmentItem, EquipmentResponse, FormItem, FormTab, HomePage, ManualRegulation, MarkdownSettings, MedalItem, ProfileCompetenciesResponse, RegulationsStore, Session, Soldier, UserAccount, VerificationCodeAdminItem, WhatsNewFeed } from "../types";
@@ -13,7 +14,8 @@ type View = "me" | "equipment" | "profiles" | "forms" | "docs";
 type FormsAdminSheet = "view" | "create" | "edit";
 type DocsAdminSheet = "view" | "create";
 
-const WHATS_NEW_POLL_INTERVAL_MS = 60_000;
+const POLL_INTERVAL_MS = 30_000;
+const ROSTER_INTERVAL_MS = 5 * 60_000;
 
 const defaultMarkdownSettings: MarkdownSettings = {
   font_size: 16,
@@ -133,7 +135,8 @@ function MarkdownHeading({ level, headingIdsByLine, node, children, ...props }: 
   return <h6 id={id} {...props}>{children}</h6>;
 }
 
-function MarkdownCode({ children, className, node: _node, ...props }: ComponentPropsWithoutRef<"code"> & { children?: ReactNode; node?: unknown }) {
+function MarkdownCode({ children, className, ...props }: ComponentPropsWithoutRef<"code"> & { children?: ReactNode; node?: unknown }) {
+  delete props.node;
   return <code className={className} {...props}>{children}</code>;
 }
 
@@ -144,7 +147,8 @@ function markdownNodeText(value: ReactNode): string {
   return "";
 }
 
-function MarkdownPre({ children, node: _node, ...props }: ComponentPropsWithoutRef<"pre"> & { children?: ReactNode; node?: unknown }) {
+function MarkdownPre({ children, ...props }: ComponentPropsWithoutRef<"pre"> & { children?: ReactNode; node?: unknown }) {
+  delete props.node;
   const [copied, setCopied] = useState(false);
   const code = markdownNodeText(children).replace(/\n$/, "");
 
@@ -173,7 +177,8 @@ const markdownTextColors = [
   "teal", "cyan", "blue", "indigo", "violet", "purple", "pink",
 ] as const;
 
-function MarkdownLink({ href, children, node: _node, ...props }: ComponentPropsWithoutRef<"a"> & { children?: ReactNode; node?: unknown }) {
+function MarkdownLink({ href, children, ...props }: ComponentPropsWithoutRef<"a"> & { children?: ReactNode; node?: unknown }) {
+  delete props.node;
   const color = href?.startsWith("color:") ? href.slice("color:".length) : "";
   if (markdownTextColors.includes(color as typeof markdownTextColors[number])) {
     return <span className={`markdown-color markdown-color-${color}`}>{children}</span>;
@@ -841,15 +846,16 @@ function ProfileCompetenciesDetails({ soldier }: { soldier: Soldier }) {
     let isCurrent = true;
     setCompetencies(null);
     setError("");
-    api.soldierCompetencies(soldier.nickname)
+    const stop = pollVisible(() => api.soldierCompetencies(soldier.nickname)
       .then((result) => {
-        if (isCurrent) setCompetencies(result);
+        if (isCurrent) { setCompetencies(result); setError(""); }
       })
       .catch((error) => {
         if (isCurrent) setError(error instanceof Error ? error.message : "Не удалось загрузить компетенции бойца");
-      });
+      }), ROSTER_INTERVAL_MS);
     return () => {
       isCurrent = false;
+      stop();
     };
   }, [soldier.nickname]);
 
@@ -875,14 +881,11 @@ function ProfileCompetenciesDetails({ soldier }: { soldier: Soldier }) {
 
 function ProfilesView({ soldiers, error = "" }: { soldiers: Soldier[]; error?: string }) {
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Soldier | null>(soldiers[0] ?? null);
+  const [selectedNickname, setSelectedNickname] = useState(soldiers[0]?.nickname);
+  const selected = soldiers.find((item) => item.nickname === selectedNickname) ?? soldiers[0];
   const profileRef = useRef<HTMLDivElement | null>(null);
   const shouldScrollToProfile = useRef(false);
   const filtered = soldiers.filter((soldier) => soldier.nickname.toLowerCase().includes(query.toLowerCase()));
-
-  useEffect(() => {
-    if (!selected && soldiers[0]) setSelected(soldiers[0]);
-  }, [selected, soldiers]);
 
   useEffect(() => {
     if (!shouldScrollToProfile.current) return;
@@ -910,7 +913,7 @@ function ProfilesView({ soldiers, error = "" }: { soldiers: Soldier[]; error?: s
                   if (window.matchMedia("(max-width: 760px)").matches) profileRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                 });
               } else {
-                setSelected(soldier);
+                setSelectedNickname(soldier.nickname);
               }
             }}>
               <span>{soldier.nickname}</span>
@@ -1666,25 +1669,19 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
       setDocDraft((current) => ({ ...current, section_id: current.section_id || docsResult.sections[0]?.id || "" }));
       return;
     }
-    const [result, docsResult, accounts, codes, audit, rules, docRules] = await Promise.all([
-      api.adminStore(),
-      api.adminDocsStore(),
-      api.adminUsers(),
-      api.adminVerificationCodes(),
-      api.adminAudit(),
-      api.accessRules(),
-      api.docAccessRules(),
+    if (focus === "forms") {
+      const [result, rules] = await Promise.all([api.adminStore(), api.accessRules()]);
+      setStore(result.tabs);
+      setAccessRules(rules);
+      setForm((current) => ({ ...current, tab_id: current.tab_id || result.tabs[0]?.id || "" }));
+      return;
+    }
+    const [accounts, codes, audit] = await Promise.all([
+      api.adminUsers(), api.adminVerificationCodes(), api.adminAudit(),
     ]);
-    setStore(result.tabs);
-    setDocsStore(docsResult.sections);
-    setMarkdownSettings(docsResult.markdown_settings);
     setUsers(accounts);
     setVerificationCodes(codes);
     setAuditEvents(audit);
-    setAccessRules(rules);
-    setDocAccessRules(docRules);
-    setForm((current) => ({ ...current, tab_id: current.tab_id || result.tabs[0]?.id || "" }));
-    setDocDraft((current) => ({ ...current, section_id: current.section_id || docsResult.sections[0]?.id || "" }));
   }
 
   useEffect(() => {
@@ -1696,7 +1693,7 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
       }
       setError(message);
     });
-  }, [onAdminAccessDenied]);
+  }, [focus, onAdminAccessDenied]);
 
   async function addTab(event: FormEvent) {
     event.preventDefault();
@@ -1710,7 +1707,8 @@ function AdminPanel({ session, onAdminAccessDenied, focus }: { session: Session;
     setError("");
     setSyncMessage("");
     try {
-      const [soldiers, competencies] = await Promise.all([api.syncSoldiersAndEquipment(), api.syncCompetencies()]);
+      const soldiers = await api.syncSoldiersAndEquipment();
+      const competencies = await api.syncCompetencies();
       await refresh();
       setSyncMessage(`Обновлены: состав — ${soldiers.soldiers}, онлайн — ${soldiers.online_rows} строк, компетенции — ${competencies.rows} строк, медали — ${competencies.medals_rows} строк.`);
     } catch (error) {
@@ -2532,6 +2530,38 @@ function RegulationsPage() {
   );
 }
 
+function ArchiveSection<T>({ load, interval = POLL_INTERVAL_MS, children }: {
+  load: () => Promise<T>;
+  interval?: number;
+  children: (data: T) => ReactNode;
+}) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    const stop = pollVisible(async () => {
+      try {
+        const result = await load();
+        if (current) {
+          setData(result);
+          setError("");
+        }
+      } catch (reason) {
+        if (current) setError(reason instanceof Error ? reason.message : "Не удалось обновить раздел");
+      }
+    }, interval);
+    return () => {
+      current = false;
+      stop();
+    };
+  }, [load, interval]);
+
+  if (error) return <div className="alert">{error}</div>;
+  if (data === undefined) return <div className="empty">Загрузка…</div>;
+  return <>{children(data)}</>;
+}
+
 export function App() {
   const [route, setRoute] = useState(window.location.hash || "#/");
   const [session, setSession] = useState<Session | null>(null);
@@ -2541,12 +2571,6 @@ export function App() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isLogoutConfirmationOpen, setIsLogoutConfirmationOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
-  const [soldiers, setSoldiers] = useState<Soldier[]>([]);
-  const [soldiersError, setSoldiersError] = useState("");
-  const [equipment, setEquipment] = useState<EquipmentResponse | null>(null);
-  const [equipmentError, setEquipmentError] = useState("");
-  const [forms, setForms] = useState<FormTab[]>([]);
-  const [docs, setDocs] = useState<DocsSection[]>([]);
   const [news, setNews] = useState<{ nickname: string; feed: WhatsNewFeed } | null>(null);
   const [isMarkingNewsRead, setIsMarkingNewsRead] = useState(false);
   const lastNewsAccount = useRef<string | null>(null);
@@ -2634,54 +2658,29 @@ export function App() {
     if (activeNews || isMarkingNewsRead) return;
 
     const controller = new AbortController();
-    let checking = false;
-    const checkNews = async () => {
-      if (checking || document.visibilityState !== "visible") return;
-      checking = true;
+    const immediate = lastNewsAccount.current !== newsAccount;
+    const stop = pollVisible(async () => {
+      lastNewsAccount.current = newsAccount;
       try {
         const feed = await api.whatsNew(controller.signal);
         if (!controller.signal.aborted && (feed.documents.length || feed.posts.length)) {
           setNews({ nickname: newsAccount, feed });
         }
       } catch {
-        // A temporary connection failure can be retried on the next check.
-      } finally {
-        checking = false;
+        // Retry on the next visible tick.
       }
-    };
-
-    if (lastNewsAccount.current !== newsAccount) {
-      lastNewsAccount.current = newsAccount;
-      void checkNews();
-    }
-    const timer = window.setInterval(checkNews, WHATS_NEW_POLL_INTERVAL_MS);
-    document.addEventListener("visibilitychange", checkNews);
-    window.addEventListener("online", checkNews);
+    }, POLL_INTERVAL_MS, immediate);
     return () => {
+      stop();
       controller.abort();
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", checkNews);
-      window.removeEventListener("online", checkNews);
     };
   }, [newsAccount, activeNews, isMarkingNewsRead]);
 
   useEffect(() => {
-    if (isSessionRestoring || !session || session.requires_discord_verification || session.requires_password_setup) return;
-    const updateSession = () => {
-      void syncSession().catch(() => undefined);
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") updateSession();
-    };
-
-    updateSession();
-    const interval = window.setInterval(updateSession, 15_000);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [isSessionRestoring, session?.profile.nickname, session?.requires_discord_verification, session?.requires_password_setup, syncSession]);
+    if (!newsAccount) return;
+    // Login and restoreSession already supplied the initial profile.
+    return pollVisible(() => syncSession().catch(() => undefined), POLL_INTERVAL_MS, false, true);
+  }, [newsAccount, syncSession]);
 
   useEffect(() => {
     if (isSessionRestoring) return;
@@ -2691,27 +2690,6 @@ export function App() {
       window.location.hash = "#/";
     }
   }, [isAdminOnlyRoute, isDocsManagerOnlyRoute, isSessionRestoring, session]);
-
-  useEffect(() => {
-    if (!session || !isArchiveRoute || isAdminRoute || isHomeEditRoute || docRouteId || docEditRouteId) return;
-    Promise.allSettled([api.soldiers(), api.forms(), api.docs()]).then(([soldiersResult, formsResult, docsResult]) => {
-      if (soldiersResult.status === "fulfilled") {
-        setSoldiers(soldiersResult.value);
-        setSoldiersError("");
-      } else {
-        setSoldiersError(soldiersResult.reason instanceof Error ? soldiersResult.reason.message : "Профили бойцов доступны только онлайн");
-      }
-      if (formsResult.status === "fulfilled") setForms(formsResult.value);
-      if (docsResult.status === "fulfilled") setDocs(docsResult.value);
-    });
-    api.equipment().then((result) => {
-      setEquipment(result);
-      setEquipmentError("");
-    }).catch((error) => {
-      setEquipment(null);
-      setEquipmentError(error instanceof Error ? error.message : "Не удалось загрузить регламент снаряжения");
-    });
-  }, [session, isArchiveRoute, isAdminRoute, isHomeEditRoute, docRouteId, docEditRouteId]);
 
   const currentProfile = useMemo(() => session?.profile ?? null, [session]);
 
@@ -2827,6 +2805,10 @@ export function App() {
     return withNews(<DocPage docId={docRouteId} canManageDocs={session.is_docs_manager} />);
   }
 
+  // Reload the current view only when its owner or permissions change.
+  const archiveKey = JSON.stringify([view, session.profile.nickname, session.is_admin, session.is_docs_manager,
+    session.is_officer, session.is_instructor, session.form_access_groups, session.doc_access_groups]);
+
   return (
     <main className={`shell${isMobileMenuOpen ? " mobile-menu-open" : ""}`}>
       <header className="topbar">
@@ -2873,10 +2855,18 @@ export function App() {
       )}
       <div className="mobile-menu-content">
         {view === "me" && <ProfileCard profile={currentProfile}><ProfileCompetenciesDetails key={currentProfile.id} soldier={currentProfile} /></ProfileCard>}
-        {view === "equipment" && <EquipmentView equipment={equipment} error={equipmentError} />}
-        {view === "profiles" && <ProfilesView soldiers={soldiers} error={soldiersError} />}
-        {view === "forms" && <FormsView tabs={forms} />}
-        {view === "docs" && <DocsView sections={docs} canManageDocs={session.is_docs_manager && !session.is_admin} />}
+        {view === "profiles" && <ArchiveSection key={archiveKey} load={api.soldiers} interval={ROSTER_INTERVAL_MS}>
+          {(soldiers) => <ProfilesView soldiers={soldiers} />}
+        </ArchiveSection>}
+        {view === "equipment" && <ArchiveSection key={archiveKey} load={api.equipment}>
+          {(equipment) => <EquipmentView equipment={equipment} error="" />}
+        </ArchiveSection>}
+        {view === "forms" && <ArchiveSection key={archiveKey} load={api.forms}>
+          {(forms) => <FormsView tabs={forms} />}
+        </ArchiveSection>}
+        {view === "docs" && <ArchiveSection key={archiveKey} load={api.docs}>
+          {(docs) => <DocsView sections={docs} canManageDocs={session.is_docs_manager && !session.is_admin} />}
+        </ArchiveSection>}
       </div>
       {newsDialog}
       {isLogoutConfirmationOpen && (

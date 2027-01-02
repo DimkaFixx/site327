@@ -5,9 +5,10 @@ from app.repositories.docs_store import create_doc, create_docs_section, delete_
 from app.schemas.models import DocItem, DocPayload, DocsSection, DocsSectionPayload, MarkdownSettings, MovePayload
 from app.services.sheets import find_soldier
 from app.routers.uploads import cleanup_unused_uploads
+from app.utils.archive_cache import ArchiveRoute
 from app.utils.security import is_current_admin, require_docs_manager, require_ready_session
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=ArchiveRoute)
 
 
 @router.get("/docs-settings", response_model=MarkdownSettings)

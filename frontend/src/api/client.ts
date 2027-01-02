@@ -3,6 +3,8 @@ import type { NewYearSettings } from "../types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 const OFFLINE_API_CACHE = "star327-api-v2";
+// Only share outstanding reads. Never reuse a completed response across sessions.
+const pendingReads = new Map<string, Promise<unknown>>();
 let refreshInFlight: Promise<Session> | null = null;
 
 function readCookie(name: string) {
@@ -37,7 +39,10 @@ function clearOfflineApiCache() {
 }
 
 function saveSession(session: Session) {
-  if (readStoredSessionNickname() !== session.profile.nickname) clearOfflineApiCache();
+  if (readStoredSessionNickname() !== session.profile.nickname) {
+    pendingReads.clear();
+    clearOfflineApiCache();
+  }
   const safeSession = { ...session, token: "", refresh_token: "" };
   localStorage.removeItem("star327_token");
   localStorage.removeItem("star327_refresh_token");
@@ -46,6 +51,7 @@ function saveSession(session: Session) {
 }
 
 function clearSession() {
+  pendingReads.clear();
   clearOfflineApiCache();
   localStorage.removeItem("star327_token");
   localStorage.removeItem("star327_refresh_token");
@@ -108,7 +114,21 @@ function refreshSession(): Promise<Session> {
   return refreshInFlight;
 }
 
-async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
+function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
+  // Requests with a caller-owned abort signal have independent lifetimes.
+  if ((options.method ?? "GET") !== "GET" || options.signal) {
+    return performRequest<T>(path, options, retry);
+  }
+  const current = pendingReads.get(path);
+  if (current) return current as Promise<T>;
+  const read = performRequest<T>(path, options, retry).finally(() => {
+    if (pendingReads.get(path) === read) pendingReads.delete(path);
+  });
+  pendingReads.set(path, read);
+  return read;
+}
+
+async function performRequest<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
   withCsrf(headers, options.method);
@@ -118,10 +138,11 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
     const message = await readErrorMessage(response);
     if (response.status === 401 && retry && !path.startsWith("/api/auth/")) {
       await refreshSession();
-      return request<T>(path, options, false);
+      return performRequest<T>(path, options, false);
     }
     throw new Error(message || `HTTP ${response.status}`);
   }
+  if (options.method && options.method !== "GET") pendingReads.clear();
   return response.json() as Promise<T>;
 }
 

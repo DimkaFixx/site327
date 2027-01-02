@@ -4,9 +4,10 @@ from app.repositories.audit import log_admin_event
 from app.repositories.forms_store import create_form, create_tab, delete_form, delete_tab, list_tabs, move_form, move_tab, resolve_access, update_form
 from app.schemas.models import FormItem, FormPayload, FormTab, MovePayload, TabPayload
 from app.services.sheets import find_soldier
+from app.utils.archive_cache import ArchiveRoute
 from app.utils.security import is_current_admin, require_admin, require_ready_session
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=ArchiveRoute)
 
 
 @router.get("/forms", response_model=list[FormTab])

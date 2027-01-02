@@ -7,9 +7,10 @@ from app.repositories.regulations_store import get_equipment_for_soldier
 from app.schemas.models import CompetenciesResponse, EquipmentResponse, LoginResponse, Soldier
 from app.services.sheets import fetch_soldiers, find_soldier, get_competencies_for_soldier, public_soldier
 from app.services.sync import sync_tables
+from app.utils.archive_cache import ArchiveRoute
 from app.utils.security import get_session, is_current_admin, is_docs_manager, require_admin, require_ready_session
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=ArchiveRoute)
 
 
 @router.get("/me", response_model=LoginResponse)
