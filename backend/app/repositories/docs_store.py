@@ -6,7 +6,7 @@ from pathlib import Path
 from app.config import get_settings
 from app.repositories.forms_store import can_view_audience, create_access_group_in_rules, delete_access_group_from_rules, resolve_access_groups, update_access_group_in_rules
 from app.schemas.models import AccessGroup, AccessGroupPayload, AccessRules, DocItem, DocPayload, DocsSection, DocsSectionPayload, DocsStore, MarkdownSettings, Soldier
-from app.utils.file_store import read_text_locked, write_text_atomic
+from app.utils.file_store import JsonCache, write_text_atomic
 
 
 _store_lock = threading.RLock()
@@ -34,11 +34,7 @@ def _default_store() -> DocsStore:
 
 
 def load_docs_store() -> DocsStore:
-    path = _store_path()
-    if not path.exists():
-        return _default_store()
-    store = DocsStore.model_validate_json(read_text_locked(path))
-    return _migrate_docs_store(store)
+    return _cache.load(_store_path())
 
 
 def save_docs_store(store: DocsStore) -> DocsStore:
@@ -74,12 +70,15 @@ def _migrate_docs_store(store: DocsStore) -> DocsStore:
     return store
 
 
+_cache = JsonCache(DocsStore, _default_store, _migrate_docs_store)
+
+
 def get_doc_access_rules() -> AccessRules:
-    return load_docs_store().access_rules
+    return _cache.project(_store_path(), lambda store: store.access_rules)
 
 
 def get_markdown_settings() -> MarkdownSettings:
-    return load_docs_store().markdown_settings
+    return _cache.project(_store_path(), lambda store: store.markdown_settings)
 
 
 def update_markdown_settings(payload: MarkdownSettings) -> MarkdownSettings:
@@ -123,8 +122,8 @@ def delete_doc_access_group(group_id: str) -> bool:
         return True
 
 
-def resolve_doc_access(soldier: Soldier, is_admin: bool) -> dict[str, bool | list[str]]:
-    groups = resolve_access_groups(load_docs_store().access_rules, soldier, is_admin)
+def resolve_doc_access(soldier: Soldier, is_admin: bool, rules: AccessRules | None = None) -> dict[str, bool | list[str]]:
+    groups = resolve_access_groups(rules or get_doc_access_rules(), soldier, is_admin)
     return {
         "is_instructor": is_admin or "instructor" in groups,
         "is_officer": is_admin or "officer" in groups,

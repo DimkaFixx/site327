@@ -3,7 +3,7 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.schemas.models import HomePage, NewYearSettings
-from app.utils.file_store import read_text_locked, write_text_atomic
+from app.utils.file_store import JsonCache, write_text_atomic
 
 
 _store_lock = threading.RLock()
@@ -25,11 +25,12 @@ def _default_home_page() -> HomePage:
     )
 
 
+_home = JsonCache(HomePage, _default_home_page)
+_new_year = JsonCache(NewYearSettings, NewYearSettings)
+
+
 def load_home_page() -> HomePage:
-    path = _store_path()
-    if not path.exists():
-        return _default_home_page()
-    return HomePage.model_validate_json(read_text_locked(path))
+    return _home.load(_store_path())
 
 
 def save_home_page(page: HomePage) -> HomePage:
@@ -44,11 +45,7 @@ def home_page_references_upload(filename: str) -> bool:
 
 
 def load_new_year_settings() -> NewYearSettings:
-    path = _store_path().with_name("new-year.json")
-    try:
-        return NewYearSettings.model_validate_json(read_text_locked(path))
-    except FileNotFoundError:
-        return NewYearSettings()
+    return _new_year.load(_store_path().with_name("new-year.json"))
 
 
 def save_new_year_settings(settings: NewYearSettings) -> NewYearSettings:

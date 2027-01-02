@@ -47,7 +47,9 @@ async def csrf_middleware(request, call_next):
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     response = await call_next(request)
-    if request.url.path in {"/api/me", "/api/auth/refresh"}:
+    if request.url.path == "/api/auth/refresh" or (
+        request.url.path == "/api/me" and response.status_code not in {200, 304}
+    ):
         response.headers["Cache-Control"] = "no-store"
     # An expired access cookie alone must not remove a valid refresh cookie.
     if request.url.path == "/api/auth/refresh" and response.status_code == 401:

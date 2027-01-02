@@ -192,7 +192,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ code }),
     }),
-  me: () => request<Session>("/api/me", { cache: "no-store" }),
+  me: () => request<Session>("/api/me", { cache: "no-cache" }),
   home: () => request<HomePage>("/api/home"),
   newYearSettings: (signal: AbortSignal) =>
     request<NewYearSettings>("/api/new-year", { cache: "no-store", signal }, false),

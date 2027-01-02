@@ -54,7 +54,7 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             for i, width in enumerate((26, 27, 702, 703))
         ]}
         self.values = self.api.values.return_value.get
-        self.values.return_value.execute.return_value = {"values": [["Ник"], ["Bob"], ["bob"]]}
+        self.values.return_value.execute.return_value = {"values": [["Ник", "Дата", "01.01"], ["Bob"], ["bob", "", "1:30"]]}
 
     async def test_one_client_one_metadata_four_whole_sheets(self):
         result = await sync.sync_all_tables("startup")
@@ -101,7 +101,7 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         def read():
             entered.set()
             release.wait(5)
-            return {"values": [["value"]]}
+            return {"values": [["Ник", "Дата"]]}
 
         self.values.return_value.execute.side_effect = read
         first = asyncio.create_task(sync.sync_tables("admin", ("online",)))

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.schemas.models import EquipmentResponse, ManualRegulation, RegulationsStore, Soldier
-from app.utils.file_store import read_text_locked, write_text_atomic
+from app.utils.file_store import JsonCache, write_text_atomic
 
 
 _store_lock = threading.RLock()
@@ -31,10 +31,10 @@ def _default_store() -> RegulationsStore:
 
 
 def load_regulations_store() -> RegulationsStore:
-    path = _store_path()
-    if not path.exists():
-        return _default_store()
-    store = RegulationsStore.model_validate_json(read_text_locked(path))
+    return _cache.load(_store_path())
+
+
+def _migrate_store(store: RegulationsStore) -> RegulationsStore:
     for rule in store.equipment:
         if rule.id == "trooper" and not any((rule.assignments, rule.specializations, rule.ranks, rule.positions)):
             rule.title = "Общий комплект"
@@ -42,6 +42,9 @@ def load_regulations_store() -> RegulationsStore:
         if all(not item.value and not item.amount for item in rule.items):
             rule.items = []
     return store
+
+
+_cache = JsonCache(RegulationsStore, _default_store, _migrate_store)
 
 
 def save_regulations_store(store: RegulationsStore) -> RegulationsStore:
@@ -106,7 +109,10 @@ def _has_award_form(soldier: Soldier) -> bool:
 
 
 def get_equipment_for_soldier(soldier: Soldier) -> EquipmentResponse:
-    store = load_regulations_store()
+    return _cache.project(_store_path(), lambda store: _select_equipment(store, soldier))
+
+
+def _select_equipment(store: RegulationsStore, soldier: Soldier) -> EquipmentResponse:
     standard_rules = [rule for rule in store.equipment if not rule.is_award]
     fallback = standard_rules[0] if standard_rules else _rule("general-equipment", "Общий комплект")
     equipment_rule = _pick_rule(standard_rules, soldier, fallback)

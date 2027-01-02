@@ -5,7 +5,7 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.schemas.models import AccessGroup, AccessGroupPayload, AccessRules, FormItem, FormsStore, FormTab, Soldier
-from app.utils.file_store import read_text_locked, write_text_atomic
+from app.utils.file_store import JsonCache, write_text_atomic
 
 
 _store_lock = threading.RLock()
@@ -34,11 +34,7 @@ def _default_store() -> FormsStore:
 
 
 def load_store() -> FormsStore:
-    path = _store_path()
-    if not path.exists():
-        return _default_store()
-    store = FormsStore.model_validate_json(read_text_locked(path))
-    return _migrate_store(store)
+    return _cache.load(_store_path())
 
 
 def save_store(store: FormsStore) -> FormsStore:
@@ -89,6 +85,9 @@ def _migrate_store(store: FormsStore) -> FormsStore:
     if not any(tab.id == "archive" for tab in store.tabs):
         store.tabs.append(FormTab(id="archive", title="Архив", audience="admin", forms=[]))
     return store
+
+
+_cache = JsonCache(FormsStore, _default_store, _migrate_store)
 
 
 def _clean_rule_item(value: str) -> str:
@@ -171,7 +170,7 @@ def delete_access_group_from_rules(access_rules: AccessRules, group_id: str) -> 
 
 
 def get_access_rules() -> AccessRules:
-    return load_store().access_rules
+    return _cache.project(_store_path(), lambda store: store.access_rules)
 
 
 def create_access_group(payload: AccessGroupPayload) -> AccessGroup:
@@ -206,8 +205,8 @@ def delete_access_group(group_id: str) -> bool:
         return True
 
 
-def resolve_access(soldier: Soldier, is_admin: bool) -> dict[str, bool]:
-    rules = get_access_rules()
+def resolve_access(soldier: Soldier, is_admin: bool, rules: AccessRules | None = None) -> dict[str, bool | list[str]]:
+    rules = rules or get_access_rules()
     matched_groups = resolve_access_groups(rules, soldier, is_admin)
     is_instructor = is_admin or "instructor" in matched_groups
     is_officer = is_admin or "officer" in matched_groups

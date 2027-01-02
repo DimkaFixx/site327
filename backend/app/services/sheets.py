@@ -1,15 +1,21 @@
+import json
 import re
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from hashlib import sha256
+from threading import Lock
 from typing import Any
 
 from fastapi import HTTPException, status
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import Table, delete, func, insert, select
+from sqlalchemy.engine import Connection, Engine
 
 from app.config import get_settings
+from app.repositories import database
 from app.repositories.database import competencies_sheet_cache, db_session, medals_sheet_cache, online_sheet_cache, refresh_sessions, soldiers_cache, users, verification_codes
 from app.schemas.models import CompetenciesResponse, CompetencyItem, MedalItem, OnlineDay, OnlineStats, ProfileCompetenciesResponse, Soldier
 
@@ -258,11 +264,51 @@ def has_cached_competencies() -> bool:
         return db.execute(select(competencies_sheet_cache.c.id).where(competencies_sheet_cache.c.id == 1)).scalar_one_or_none() is not None
 
 
+def _digest(data: Any) -> str:
+    payload = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256(payload.encode()).hexdigest()
+
+
+# Sync jobs are serialized. Remember only the digest of each committed revision.
+_revisions: dict[Table, tuple[Engine, datetime, str]] = {}
+
+
+def _unchanged(db: Connection, table: Table, digest: str, count: int = 1) -> bool:
+    if table is soldiers_cache:
+        size, stamp = db.execute(select(func.count(), func.max(table.c.synced_at))).one()
+        if size != count:
+            return False
+    else:
+        stamp = db.execute(select(table.c.synced_at).where(table.c.id == 1)).scalar_one_or_none()
+    if stamp is None:
+        return False
+
+    cached = _revisions.get(table)
+    if cached is None or cached[:2] != (db.engine, stamp):
+        # Cold start or a different writer. Compare against the actual stored data.
+        if table is soldiers_cache:
+            rows = db.execute(select(table).order_by(table.c.id)).mappings()
+            previous = _digest([_soldier_from_cache(row).model_dump(exclude={"online"}) for row in rows])
+        else:
+            previous = _digest(db.execute(select(table.c.rows).where(table.c.id == 1)).scalar_one())
+        _revisions[table] = (db.engine, stamp, previous)
+    return _revisions[table][2] == digest
+
+
+def _save_rows(table: Table, rows: list[list[Any]], digest: str) -> None:
+    with db_session() as db:
+        if _unchanged(db, table, digest):
+            return
+        db.execute(delete(table).where(table.c.id == 1))
+        stamp = db.execute(
+            insert(table).values(id=1, rows=rows, synced_at=datetime.now(timezone.utc)).returning(table.c.synced_at)
+        ).scalar_one()
+    _revisions[table] = (db.engine, stamp, digest)
+
+
 def sync_competencies_from_sheet(reader: SheetReader) -> int:
     rows = reader.read(get_settings().google_competencies_sheet_gid)
-    with db_session() as db:
-        db.execute(delete(competencies_sheet_cache).where(competencies_sheet_cache.c.id == 1))
-        db.execute(insert(competencies_sheet_cache).values(id=1, rows=rows, synced_at=datetime.utcnow()))
+    _save_rows(competencies_sheet_cache, rows, _digest(rows))
     return len(rows)
 
 
@@ -278,13 +324,20 @@ def has_cached_online() -> bool:
 
 
 def sync_online_from_sheet(reader: SheetReader) -> int | None:
+    global _online_index
     gid = get_settings().google_online_sheet_gid.strip()
     if not gid:
         return None
     rows = reader.read(gid)
-    with db_session() as db:
-        db.execute(delete(online_sheet_cache).where(online_sheet_cache.c.id == 1))
-        db.execute(insert(online_sheet_cache).values(id=1, rows=rows, synced_at=datetime.utcnow()))
+    digest = _digest(rows)
+    today = date.today()
+    index = _online_index
+    if index is None or index.engine is not database.engine or index.day != today or index.digest != digest:
+        index = _build_online_index(rows, digest, today, strict=True)
+    _save_rows(online_sheet_cache, rows, digest)
+    # Readers can keep using the last complete snapshot until the commit succeeds.
+    with _online_lock:
+        _online_index = index
     return len(rows)
 
 
@@ -304,9 +357,7 @@ def sync_medals_from_sheet(reader: SheetReader) -> int | None:
     if not gid:
         return None
     rows = reader.read(gid)
-    with db_session() as db:
-        db.execute(delete(medals_sheet_cache).where(medals_sheet_cache.c.id == 1))
-        db.execute(insert(medals_sheet_cache).values(id=1, rows=rows, synced_at=datetime.utcnow()))
+    _save_rows(medals_sheet_cache, rows, _digest(rows))
     return len(rows)
 
 
@@ -366,16 +417,6 @@ def _online_nickname_column(rows: list[list[Any]], header_end: int, date_column:
     return None
 
 
-def _online_soldier_row(rows: list[list[Any]], nickname: str, data_start: int, date_column: int, nickname_column: int | None) -> list[Any] | None:
-    wanted = _clean_value(nickname).casefold()
-    for row in rows[data_start:]:
-        if nickname_column is not None and _cell(row, nickname_column).casefold() == wanted:
-            return row
-        if nickname_column is None and any(_cell(row, index).casefold() == wanted for index in range(date_column)):
-            return row
-    return None
-
-
 def _online_minutes(value: str) -> int:
     text = _clean_value(value).replace(" ", "")
     match = re.fullmatch(r"(\d+):(\d{1,2})", text)
@@ -390,16 +431,16 @@ def _online_minutes(value: str) -> int:
     return round(numeric * 24 * 60) if 0 < numeric < 1 else round(numeric * 60)
 
 
-def _online_date_sort_key(value: str, fallback: int) -> tuple[int, int, int, int]:
+def _online_date_sort_key(value: str, fallback: int, today: date) -> tuple[int, int, int, int]:
     match = re.search(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?", value)
     if not match:
         return (0, 0, 0, fallback)
     day, month = int(match.group(1)), int(match.group(2))
     year_text = match.group(3)
-    year = int(year_text) + (2000 if year_text and len(year_text) == 2 else 0) if year_text else date.today().year
+    year = int(year_text) + (2000 if year_text and len(year_text) == 2 else 0) if year_text else today.year
     try:
         parsed = date(year, month, day)
-        if not year_text and parsed > date.today() + timedelta(days=1):
+        if not year_text and parsed > today + timedelta(days=1):
             parsed = date(year - 1, month, day)
         return (parsed.year, parsed.month, parsed.day, fallback)
     except ValueError:
@@ -427,38 +468,79 @@ def _weekly_metric_columns(rows: list[list[Any]], header_end: int, date_column: 
     return columns
 
 
-def get_online_for_soldier(soldier: Soldier, cached_rows: list[list[Any]] | None = None) -> OnlineStats:
-    rows = cached_rows if cached_rows is not None else fetch_cached_online_rows()
+@dataclass(frozen=True)
+class OnlineIndex:
+    engine: Engine
+    day: date
+    digest: str
+    stats: dict[str, OnlineStats]
+    versions: dict[str, str]
+
+    def lookup(self, nickname: str) -> OnlineStats:
+        value = self.stats.get(_clean_value(nickname).casefold())
+        if value is None:
+            return OnlineStats()
+        return OnlineStats(days=[day.model_copy() for day in value.days], weekly=value.weekly.copy())
+
+
+_online_lock = Lock()
+_online_index: OnlineIndex | None = None
+
+
+def _build_online_index(rows: list[list[Any]], digest: str, today: date, *, strict: bool = False) -> OnlineIndex:
+    index = OnlineIndex(database.engine, today, digest, {}, {})
     marker = _find_online_date_marker(rows)
     if marker is None:
-        return OnlineStats()
+        if strict:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "В таблице онлайна не найден заголовок «Дата»")
+        return index
     header_row, date_column = marker
     data_start = header_row + 2
     nickname_column = _online_nickname_column(rows, data_start, date_column)
-    soldier_row = _online_soldier_row(rows, soldier.nickname, data_start, date_column, nickname_column)
-    if soldier_row is None:
-        return OnlineStats()
-
+    search_columns = [nickname_column] if nickname_column is not None else range(date_column)
     columns = _weekly_metric_columns(rows, data_start, date_column)
-    weekly = {title: _cell(soldier_row, columns[title]) if title in columns else "—" for title in WEEKLY_METRICS}
-    days: list[OnlineDay] = []
+    dates: list[tuple[str, int]] = []
     last_date = ""
-    for offset in range(0, 60, 2):
-        first_column = date_column + 1 + offset
-        date_label = _cell(rows[header_row], first_column) or _cell(rows[header_row], first_column + 1) or last_date
-        if not date_label:
+    for col in range(date_column + 1, date_column + 61, 2):
+        last_date = _cell(rows[header_row], col) or _cell(rows[header_row], col + 1) or last_date
+        if last_date:
+            dates.append((last_date, col))
+    dates.sort(key=lambda pair: _online_date_sort_key(pair[0], pair[1], today))
+
+    for row in rows[data_start:]:
+        names = {
+            name for col in search_columns
+            if (name := _cell(row, col).casefold()) and name not in index.stats
+        }
+        if not names:
             continue
-        last_date = date_label
-        server_1 = _online_minutes(_cell(soldier_row, first_column))
-        server_2 = _online_minutes(_cell(soldier_row, first_column + 1))
-        days.append(OnlineDay(
-            date=date_label,
-            server_1_hours=round(server_1 / 60, 2),
-            server_2_hours=round(server_2 / 60, 2),
-            total_hours=round((server_1 + server_2) / 60, 2),
-        ))
-    ordered_days = [item for _, item in sorted(enumerate(days), key=lambda pair: _online_date_sort_key(pair[1].date, pair[0]))]
-    return OnlineStats(days=ordered_days[-30:], weekly=weekly)
+        weekly = {title: _cell(row, columns[title]) if title in columns else "—" for title in WEEKLY_METRICS}
+        days = []
+        for label, col in dates:
+            first = _online_minutes(_cell(row, col))
+            second = _online_minutes(_cell(row, col + 1))
+            days.append(OnlineDay(
+                date=label,
+                server_1_hours=round(first / 60, 2),
+                server_2_hours=round(second / 60, 2),
+                total_hours=round((first + second) / 60, 2),
+            ))
+        stats = OnlineStats(days=days, weekly=weekly)
+        version = sha256(stats.model_dump_json().encode()).hexdigest()
+        for name in names:
+            index.stats[name] = stats
+            index.versions[name] = version
+    return index
+
+
+def online_index() -> OnlineIndex:
+    global _online_index
+    with _online_lock:
+        today = date.today()
+        if _online_index is None or _online_index.engine is not database.engine or _online_index.day != today:
+            rows = fetch_cached_online_rows()
+            _online_index = _build_online_index(rows, _digest(rows), today)
+        return _online_index
 
 
 def _competency_row(rows: list[list[Any]], nickname_column: int, nickname: str) -> list[Any] | None:
@@ -551,15 +633,15 @@ def fetch_soldiers() -> list[Soldier]:
         soldiers = [_soldier_from_cache(dict(row)) for row in rows]
     # Hide any invalid cache entries created by older imports immediately;
     # the next composition sync will remove them from the cache entirely.
-    online_rows = fetch_cached_online_rows()
+    online = online_index()
     return [
-        soldier.model_copy(update={"online": get_online_for_soldier(soldier, online_rows)})
+        soldier.model_copy(update={"online": online.lookup(soldier.nickname)})
         for soldier in soldiers
         if _pick(soldier.raw, "nickname")
     ]
 
 
-def find_soldier(nickname: str) -> Soldier | None:
+def find_soldier(nickname: str, *, online: OnlineIndex | None = None) -> Soldier | None:
     requested = _clean_value(nickname).casefold()
     with db_session() as db:
         row = (
@@ -572,7 +654,7 @@ def find_soldier(nickname: str) -> Soldier | None:
         soldier = _soldier_from_cache(dict(row))
         if not _pick(soldier.raw, "nickname"):
             return None
-        return soldier.model_copy(update={"online": get_online_for_soldier(soldier)})
+    return soldier.model_copy(update={"online": (online or online_index()).lookup(soldier.nickname)})
 
 
 def has_cached_soldiers() -> bool:
@@ -591,7 +673,8 @@ def sync_soldiers_from_sheet(reader: SheetReader) -> int:
         seen.add(normalized)
         unique_soldiers.append(soldier)
 
-    synced_at = datetime.utcnow()
+    digest = _digest([soldier.model_dump(exclude={"online"}) for soldier in unique_soldiers])
+    synced_at = datetime.now(timezone.utc)
     with db_session() as db:
         # Accounts belong only to current members of the roster. Keeping an
         # account after its callsign was corrected in the sheet leaves a stale
@@ -608,6 +691,8 @@ def sync_soldiers_from_sheet(reader: SheetReader) -> int:
                 db.execute(delete(users).where(users.c.normalized_nickname.in_(stale_normalized)))
                 db.execute(delete(refresh_sessions).where(refresh_sessions.c.nickname.in_(stale_nicknames)))
                 db.execute(delete(verification_codes).where(verification_codes.c.normalized_nickname.in_(stale_normalized)))
+        if _unchanged(db, soldiers_cache, digest, len(unique_soldiers)):
+            return len(unique_soldiers)
         db.execute(delete(soldiers_cache))
         if unique_soldiers:
             db.execute(
@@ -630,6 +715,9 @@ def sync_soldiers_from_sheet(reader: SheetReader) -> int:
                     for soldier in unique_soldiers
                 ],
             )
+            stamp = db.execute(select(soldiers_cache.c.synced_at).limit(1)).scalar_one()
+    if unique_soldiers:
+        _revisions[soldiers_cache] = (db.engine, stamp, digest)
     return len(unique_soldiers)
 
 
